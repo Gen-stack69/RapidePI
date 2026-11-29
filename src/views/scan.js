@@ -1,7 +1,7 @@
 import { E } from "../lib/util.js";
 import { t } from "../i18n/index.js";
 import { scanUi } from "../scanner.js";
-import { cashierUi } from "../data/store.js";
+import { cashierUi, isOwner } from "../data/store.js";
 
 export default function scan() {
   // Cashier mode: look up only; receiving and shipping need a manager.
@@ -20,7 +20,15 @@ export default function scan() {
     "btn.readDate",
   )}</button></span><small class="said"></small></label><label class="mt" id="sbatchl">${t("f.batch")}<input id="sbatch" data-input="scanBatch" autocomplete="off" placeholder="${E(
     t("scan.batchPh"),
-  )}"></label><div class="row mt"><button class="b" data-act="camOn">${t(
+  )}"></label>${
+    // What one unit of this delivery cost (026): the owner's, kept for the
+    // next scans of the same product like the batch no.
+    isOwner()
+      ? `<label class="mt" id="scostl">${t("scan.cost")}<input id="scost" type="number" min="0" step="any" inputmode="decimal" autocomplete="off" placeholder="${E(
+          t("scan.costPh"),
+        )}"></label>`
+      : ""
+  }<div class="row mt"><button class="b" data-act="camOn">${t(
     "scan.camOn",
   )}</button><button class="g" data-act="camOff">${t(
     "scan.camOff",

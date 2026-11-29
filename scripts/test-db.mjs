@@ -1353,5 +1353,80 @@ await ok("the message names the product", async () => {
 await ok("editing a product without touching its barcode is not checked", async () =>
   as(R1, "update items set name = 'Coca-Cola' where id = $1", [bA]));
 
+// ---------- 026: receiving at a cost averages the product's cost ----------
+console.log("\nCost of stock received (026)");
+const R3 = "00000000-0000-0000-0000-0000000003b3";
+await db.exec(`insert into auth.users values ('${R3}')`);
+await db.exec(`insert into members values ('${shopR}', '${R3}', 'staff')`);
+const cItem = (await one(R1, "insert into items (shop_id, sku, name, price, cost) values ($1, 'C-1', 'Beer', 5000, 2000) returning id", [shopR])).id;
+const recv = (user, delta, cost, cid) =>
+  one(
+    user,
+    "select adjust_stock($1, $2::numeric, 'manual', null::date, $3::text, null::timestamptz, false, null::text, null::text, $4::numeric) q",
+    [cItem, delta, cid, cost],
+  );
+const costOf = async (id = cItem) => +(await one(R1, "select cost from items where id = $1", [id])).cost;
+await ok("receiving onto no stock: the delivery's cost is the cost", async () => {
+  await recv(R1, 10, 1800, "c-in-0001");
+  eq(await costOf(), 1800, "cost");
+});
+await ok("10 at 2,000 + 10 at 3,000 = 2,500; the movement keeps 3,000", async () => {
+  await as(R1, "update items set cost = 2000 where id = $1", [cItem]);
+  eq((await recv(R1, 10, 3000, "c-in-0002")).q, 20, "qty");
+  eq(await costOf(), 2500, "averaged");
+  const m = await one(R1, "select unit_cost from movements where item_id = $1 order by created_at desc, id limit 1", [cItem]);
+  eq(+m.unit_cost, 3000, "movement cost");
+});
+await ok("the same record sent twice (offline queue) moves the cost once", async () => {
+  await recv(R1, 10, 3000, "c-in-0002");
+  eq(await costOf(), 2500, "unchanged");
+  eq(+(await one(R1, "select qty from items where id = $1", [cItem])).qty, 20, "stock unchanged");
+});
+await ok("rounded to 2 decimals", async () => {
+  await recv(R1, 1, 3000, "c-in-0003"); // (20 x 2,500 + 3,000) / 21
+  eq(await costOf(), 2523.81, "cost");
+});
+await ok("without a cost (the old call), the cost stays", async () => {
+  await as(R1, "select adjust_stock($1, 5::numeric, 'manual', null::date, 'c-in-0004', null::timestamptz, false, null::text)", [cItem]);
+  eq(await costOf(), 2523.81, "cost");
+  const m = await one(R1, "select unit_cost from movements where item_id = $1 order by created_at desc, id limit 1", [cItem]);
+  eq(m.unit_cost, null, "no cost on that movement");
+});
+await ok("the usual cost again leaves a cost typed in baht as it is", async () => {
+  await as(R1, "update items set cost = 2523.81, cost_orig = 2.5, cost_currency = 'THB' where id = $1", [cItem]);
+  await recv(R1, 4, 2523.81, "c-in-0005");
+  const r = await one(R1, "select cost, cost_currency from items where id = $1", [cItem]);
+  eq(+r.cost + " " + r.cost_currency, "2523.81 THB", "kept");
+  await recv(R1, 4, 4000, "c-in-0006");
+  const r2 = await one(R1, "select cost_currency, cost_orig from items where id = $1", [cItem]);
+  eq(r2.cost_currency + " " + r2.cost_orig, "LAK null", "a new cost is in kip");
+});
+await rejects("staff cannot receive at a cost (costs are the owner's)", () => recv(R3, 1, 1, "c-in-0007"));
+await rejects("a cost below zero is refused", () => recv(R1, 1, -5, "c-in-0008"));
+await ok("staff still receive without a cost", async () =>
+  as(R3, "select adjust_stock($1, 1::numeric, 'scan', null::date, 'c-in-0009', null::timestamptz, false)", [cItem]));
+await ok("boxes: a carton of 24 at 2,000 a unit onto 24 at 1,000", async () => {
+  const it = (await one(R1, "insert into items (shop_id, sku, name, cost) values ($1, 'C-2', 'Water', 1000) returning id", [shopR])).id;
+  const pk = (await one(R1, "insert into packs (shop_id, item_id, name, size, barcode) values ($1, $2, 'Carton', 24, 'C2-CTN') returning id", [shopR, it])).id;
+  await as(R1, "select adjust_stock($1, 24::numeric, 'manual', null::date, 'c-in-0010', null::timestamptz, false, null::text)", [it]);
+  await as(R1, "select receive_pack($1, 1::numeric, null::date, 'c-box-0001', null::timestamptz, false, 2000::numeric)", [pk]);
+  eq(await costOf(it), 1500, "averaged");
+  eq(+(await one(R1, "select unit_cost from movements where item_id = $1 and note = 'box'", [it])).unit_cost, 2000, "movement");
+});
+await ok("an inbound order received at a cost averages the same way", async () => {
+  const it = (await one(R1, "insert into items (shop_id, sku, name, cost) values ($1, 'C-3', 'Salt', 2000) returning id", [shopR])).id;
+  await as(R1, "select adjust_stock($1, 10::numeric, 'manual', null::date, 'c-in-0011', null::timestamptz, false, null::text)", [it]);
+  const o = (await one(R1, "insert into orders (shop_id, item_id, type, qty) values ($1, $2, 'in', 10) returning id", [shopR, it])).id;
+  await as(R1, "select complete_order($1, null::date, 3000::numeric)", [o]);
+  eq(await costOf(it), 2500, "averaged");
+  eq((await one(R1, "select status from orders where id = $1", [o])).status, "done", "done");
+  let threw = false;
+  await as(R1, "select complete_order($1, null::date, 9000::numeric)", [o]).catch(() => (threw = true));
+  eq(threw && (await costOf(it)) == 2500, true, "a second time: refused, cost unchanged");
+  const o2 = (await one(R1, "insert into orders (shop_id, item_id, type, qty) values ($1, $2, 'in', 1) returning id", [shopR, it])).id;
+  await as(R1, "select complete_order($1)", [o2]);
+  eq(await costOf(it), 2500, "the old call: cost unchanged");
+});
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

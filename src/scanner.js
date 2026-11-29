@@ -212,8 +212,9 @@ async function handle(c, format) {
   if (m == "in") {
     const box = $("#sexp"),
       bbox = $("#sbatch");
-    // The batch box, like the date box, was filled for one product.
+    // The batch box, like the date box, was filled for one product; so was the cost.
     if (bbox && expFor && expFor != it.id) bbox.value = "";
+    if ($("#scost") && expFor && expFor != it.id) $("#scost").value = "";
     // A GS1 barcode carries its own date. Otherwise use the box, asking when a
     // consumable arrives without one, or when the box was filled for another product.
     expiry = printed || parseTyped(box?.value) || null;
@@ -238,8 +239,9 @@ async function handle(c, format) {
   try {
     // Boxes received go through receivePack, which remembers the delivery; a
     // box with no count yet waits there and adds nothing to stock.
-    if (pack && m == "in") await store.receivePack(pack.id, n, expiry);
-    else await store.adjust(it.id, (m == "in" ? 1 : -1) * n * (pack ? +pack.size : 1), "scan", expiry);
+    const cost = m == "in" ? $("#scost")?.value || null : null;
+    if (pack && m == "in") await store.receivePack(pack.id, n, expiry, cost);
+    else await store.adjust(it.id, (m == "in" ? 1 : -1) * n * (pack ? +pack.size : 1), "scan", expiry, null, cost);
     if (batch) await store.setLotBatch(it.id, expiry, batch);
     const now = state.items.find((i) => i.id == it.id);
     if (pack && pack.size == null)

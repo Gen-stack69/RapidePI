@@ -6,7 +6,7 @@
 import { state, emit, canWrite } from "./state.js";
 import { err } from "../i18n/index.js";
 import * as apply from "./apply.js";
-import { costFields, packRow, amount, keepOwnerPrices, checkReason, importable } from "./fields.js";
+import { costFields, packRow, amount, keepOwnerPrices, checkReason, importable, unitCost } from "./fields.js";
 import { toJpeg, dataUrl } from "../lib/photo.js";
 
 const KEY = "rapidewms.local";
@@ -147,10 +147,16 @@ const setStockRaw = (itemId, qty, note, expiry) => {
 };
 
 // reason { code, text }: needed to take stock out by hand (025).
-export async function adjust(id, delta, note = "manual", expiry = null, reason = null) {
+// cost: what one unit of stock coming in cost (026), owner only; null = none.
+const costCtx = (cost) => {
+  const c = unitCost(cost);
+  if (c != null) ownerOnly();
+  return c == null ? {} : { unitCost: c };
+};
+export async function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null) {
   writable();
   const r = (delta < 0 && note == "manual") || reason ? checkReason("remove", reason) : null;
-  apply.stockMove(db, { ...ctx(), reason: r?.code, reasonText: r?.text }, id, delta, note, expiry);
+  apply.stockMove(db, { ...ctx(), reason: r?.code, reasonText: r?.text, ...(delta > 0 ? costCtx(cost) : {}) }, id, delta, note, expiry);
   await commit();
 }
 
@@ -296,10 +302,18 @@ export async function addOrder(o) {
   await commit();
 }
 
-export async function completeOrder(id, expiry = null, batch = "") {
+export async function completeOrder(id, expiry = null, batch = "", cost = null) {
   const o = db.orders.find((x) => x.id == id && x.shop_id == shopId()) || fail("err.orderNotFound");
   if (o.status != "pending") fail("err.orderDone");
-  adjustRaw(o.item_id, o.type == "in" ? o.qty : -o.qty, "order", o.type == "in" ? expiry : null);
+  writable();
+  apply.stockMove(
+    db,
+    { ...ctx(), ...(o.type == "in" ? costCtx(cost) : {}) },
+    o.item_id,
+    o.type == "in" ? o.qty : -o.qty,
+    "order",
+    o.type == "in" ? expiry : null,
+  );
   if (o.type == "in" && batch) apply.setBatch(db, o.item_id, expiry || null, batch);
   o.status = "done";
   o.completed_at = nowIso();
@@ -416,9 +430,9 @@ export async function deletePack(id) {
   await commit();
 }
 /** Boxes of a pack arrive (mirrors receive_pack). */
-export async function receivePack(packId, boxes, expiry = null) {
+export async function receivePack(packId, boxes, expiry = null, cost = null) {
   writable();
-  apply.receivePack(db, ctx(), packId, boxes, expiry);
+  apply.receivePack(db, { ...ctx(), ...costCtx(cost) }, packId, boxes, expiry);
   await commit();
 }
 /** How many are in one box; waiting boxes go into stock (mirrors set_pack_size). */
