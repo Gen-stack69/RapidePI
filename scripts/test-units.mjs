@@ -1184,5 +1184,76 @@ await ok("#6 the delivery cost as typed", async () => {
   eq(/p_unit_cost: a\.unit_cost/.test(src), true, "sent to the server only with a cost");
 });
 
+// ---------- BCEL rates and a delivery in another currency (027) ----------
+await ok("rates: the shop's BCEL sell rate first, else today's internet rate", async () => {
+  const { state } = await import("../src/data/state.js"),
+    RT = await import("../src/lib/rates.js");
+  const keep = state.settings.rates;
+  state.settings.rates = { THB: 500 }; // saved before 39c4e41: not read
+  eq(RT.rateInfo("THB").source, "internet", "old rates ignored");
+  state.settings.rates = { bcel: { THB: 678.4, at: "2026-11-27" } };
+  eq(RT.kipPer("THB"), 678.4, "baht at BCEL sell");
+  eq(JSON.stringify(RT.rateInfo("THB")), '{"rate":678.4,"source":"bcel","at":"2026-11-27"}', "label");
+  eq(RT.rateInfo("USD").source, "internet", "dollars not set: internet");
+  eq(RT.kipPer("LAK"), 1, "kip");
+  const { costFields } = await import("../src/data/fields.js");
+  eq(costFields({ cost: 4, cost_currency: "THB" }).cost, 2713.6, "a product's cost in baht converts at BCEL sell");
+  state.settings.rates = keep;
+});
+await ok("a delivery's cost in baht: orig x rate, checked", async () => {
+  const { deliveryCost } = await import("../src/data/fields.js");
+  eq(JSON.stringify(deliveryCost({ currency: "THB", amount: "4", rate: "750" })), '{"unit_cost":3000,"cost_currency":"THB","cost_orig":4,"cost_rate":750}', "baht");
+  eq(JSON.stringify(deliveryCost({ currency: "LAK", amount: "2500" })), '{"unit_cost":2500}', "kip in the object");
+  eq(JSON.stringify(deliveryCost("2500")), '{"unit_cost":2500}', "kip as before (026)");
+  eq(deliveryCost({ currency: "THB", amount: "" }), null, "no amount: no cost");
+  let code = "";
+  try {
+    deliveryCost({ currency: "THB", amount: 4, rate: 0 });
+  } catch (e) {
+    code = e.code;
+  }
+  eq(code, "err.rateBad", "a rate of zero refused");
+});
+await ok("receiving in baht: the same numbers as cost_end() in 027", () => {
+  const shopId = "s",
+    ctx = { shopId, at: "2026-11-29T10:00:00Z" },
+    fx = (c, o, r) => ({ ...ctx, unitCost: Math.round(o * r * 100) / 100, costCurrency: c, costOrig: o, costRate: r }),
+    d = {
+      items: [
+        { id: "a", shop_id: shopId, sku: "FX-1", name: "Snack", qty: 10, cost: 2000, price: 0, min_qty: 0 },
+        { id: "u", shop_id: shopId, sku: "FX-3", name: "Charger", qty: 2, cost: 20000, price: 0, min_qty: 0 },
+        { id: "y", shop_id: shopId, sku: "FX-4", name: "Tea", qty: 0, cost: 0, price: 0, min_qty: 0 },
+      ],
+      packs: [],
+      lots: [],
+      ulots: [],
+      movements: [],
+      sales: [],
+      sale_lines: [],
+      orders: [],
+      customers: [],
+      settings: { [shopId]: {} },
+    };
+  const row = (id) => {
+    const i = d.items.find((x) => x.id == id);
+    return i.cost + " " + i.cost_currency + " " + i.cost_orig;
+  };
+  AP.stockMove(d, fx("THB", 4, 750), "a", 10, "manual");
+  eq(row("a"), "2500 THB 3.33", "₭2,500 = ฿3.33");
+  const m = d.movements.at(-1);
+  eq([m.unit_cost, m.cost_currency, m.cost_orig, m.cost_rate].join(), "3000,THB,4,750", "movement");
+  AP.stockMove(d, fx("THB", 5, 700), "a", 20, "manual");
+  eq(row("a"), "3000 THB 4.17", "baht averaged too");
+  AP.stockMove(d, fx("USD", 1, 22690), "u", 2, "manual");
+  eq(row("u"), "21345 USD 0.94", "kip product switches to dollars");
+  AP.stockMove(d, fx("CNY", 3, 3414), "y", 5, "manual");
+  eq(row("y"), "10242 CNY 3", "nothing on hand: the delivery's amount");
+  AP.stockMove(d, { ...ctx, unitCost: 3000 }, "a", 1, "manual");
+  eq(d.items[0].cost_currency, "THB", "the usual kip cost again: still baht");
+  AP.stockMove(d, { ...ctx, unitCost: 4000 }, "a", 1, "manual");
+  eq(d.items[0].cost_currency, "LAK", "a different kip cost: kip, as in 026");
+  eq("cost_currency" in d.movements.at(-1), false, "no currency on a kip delivery");
+});
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
 process.exit(fails ? 1 : 0);

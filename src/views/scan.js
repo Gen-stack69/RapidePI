@@ -2,6 +2,7 @@ import { E } from "../lib/util.js";
 import { t } from "../i18n/index.js";
 import { scanUi } from "../scanner.js";
 import { cashierUi, isOwner } from "../data/store.js";
+import { CUR, SIGN } from "../lib/rates.js";
 
 export default function scan() {
   // Cashier mode: look up only; receiving and shipping need a manager.
@@ -24,9 +25,11 @@ export default function scan() {
     // What one unit of this delivery cost (026): the owner's, kept for the
     // next scans of the same product like the batch no.
     isOwner()
-      ? `<label class="mt" id="scostl">${t("scan.cost")}<input id="scost" type="number" min="0" step="any" inputmode="decimal" autocomplete="off" placeholder="${E(
+      ? `<label class="mt" id="scostl">${t("scan.cost")}<span class="tools"><select id="scur" data-input="scanCur" aria-label="${E(t("f.recvCur"))}">${CUR.map(
+          (c) => `<option value="${c}">${c == "LAK" ? "₭" : SIGN[c]} ${c}</option>`,
+        ).join("")}</select><input id="scost" type="number" min="0" step="any" inputmode="decimal" autocomplete="off" placeholder="${E(
           t("scan.costPh"),
-        )}"></label>`
+        )}"></span></label><label class="mt" id="sratel" hidden>${t("f.recvRate")}<input id="srate" type="number" min="0" step="any" inputmode="decimal" autocomplete="off"></label>`
       : ""
   }<div class="row mt"><button class="b" data-act="camOn">${t(
     "scan.camOn",

@@ -239,7 +239,14 @@ async function handle(c, format) {
   try {
     // Boxes received go through receivePack, which remembers the delivery; a
     // box with no count yet waits there and adds nothing to stock.
-    const cost = m == "in" ? $("#scost")?.value || null : null;
+    // A cost in baht, dollars or yuan goes with its rate (027).
+    const cur = $("#scur")?.value || "LAK",
+      cost =
+        m != "in" || !$("#scost")?.value
+          ? null
+          : cur == "LAK"
+            ? $("#scost").value
+            : { currency: cur, amount: $("#scost").value, rate: $("#srate")?.value };
     if (pack && m == "in") await store.receivePack(pack.id, n, expiry, cost);
     else await store.adjust(it.id, (m == "in" ? 1 : -1) * n * (pack ? +pack.size : 1), "scan", expiry, null, cost);
     if (batch) await store.setLotBatch(it.id, expiry, batch);

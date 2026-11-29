@@ -1,8 +1,8 @@
-import { E } from "../lib/util.js";
+import { E, dateText } from "../lib/util.js";
 import { t, locale, fDateTime } from "../i18n/index.js";
 import { SETS } from "../lib/export.js";
 
-import { CUR, kipPer, fetchRates } from "../lib/rates.js";
+import { CUR, kipPer, fetchRates, rateInfo } from "../lib/rates.js";
 
 const opts = (sel) => CUR.map((c) => `<option ${c == sel ? "selected" : ""}>${c}</option>`).join("");
 
@@ -54,5 +54,7 @@ export default function rep(s) {
     v: E(CUR.map((c) => c + " " + Math.round(val / kipPer(c)).toLocaleString(locale())).join(" · ")),
   })}</p><button class="g mt" data-act="rates">${t(
     "rep.refresh",
-  )}</button> <span class="mut" id="c_m"></span></div>`;
+  )}</button> <span class="mut" id="c_m"></span><p class="mut mt">${
+    rateInfo("THB").source == "bcel" ? t("rep.ratesBcel", { d: rateInfo("THB").at ? dateText(rateInfo("THB").at) : "—" }) : t("rep.ratesNet")
+  }</p></div>`;
 }

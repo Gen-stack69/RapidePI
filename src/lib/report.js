@@ -350,6 +350,7 @@ const BUILD = {
         col("in", "n"),
         col("out", "n"),
         col("unitCost", "m"),
+        col("costOrig"),
         col("note"),
         col("reason"),
         col("user"),
@@ -362,6 +363,8 @@ const BUILD = {
           inQ(m) || "",
           outQ(m) || "",
           m.unit_cost != null ? +m.unit_cost : "",
+          // "฿4 × 750": what was paid in another currency, and at what rate (027).
+          m.cost_currency ? `${{ THB: "฿", USD: "$", CNY: "¥" }[m.cost_currency] || m.cost_currency}${+m.cost_orig} × ${+m.cost_rate}` : "",
           m.note || "",
           reasonLabel(m.reason_code, m.reason_text),
           whoOf(s, m.created_by),
@@ -372,7 +375,7 @@ const BUILD = {
       period: list.length ? `${dmy(list[0].created_at)} – ${dmy(new Date())}` : "",
       tables: [
         { title: t("rp.byProduct"), cols: sumCols, groups: [{ title: "", rows: sumRows, total: tot(sumRows, [4, 5, 6], 7) }], grand: null },
-        { title: t("rp.detail"), cols: detCols, groups: [{ title: "", rows: detRows, total: tot(detRows, [4, 5], 10) }], grand: null },
+        { title: t("rp.detail"), cols: detCols, groups: [{ title: "", rows: detRows, total: tot(detRows, [4, 5], 11) }], grand: null },
       ],
       summary: [[t("rp.s.moves"), list.length, "n"]],
     };

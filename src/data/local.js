@@ -6,7 +6,7 @@
 import { state, emit, canWrite } from "./state.js";
 import { err } from "../i18n/index.js";
 import * as apply from "./apply.js";
-import { costFields, packRow, amount, keepOwnerPrices, checkReason, importable, unitCost } from "./fields.js";
+import { costFields, packRow, amount, keepOwnerPrices, checkReason, importable, deliveryCost } from "./fields.js";
 import { toJpeg, dataUrl } from "../lib/photo.js";
 
 const KEY = "rapidewms.local";
@@ -148,10 +148,11 @@ const setStockRaw = (itemId, qty, note, expiry) => {
 
 // reason { code, text }: needed to take stock out by hand (025).
 // cost: what one unit of stock coming in cost (026), owner only; null = none.
+// cost: a kip amount, or { currency, amount, rate } (027).
 const costCtx = (cost) => {
-  const c = unitCost(cost);
-  if (c != null) ownerOnly();
-  return c == null ? {} : { unitCost: c };
+  const c = deliveryCost(cost);
+  if (c) ownerOnly();
+  return !c ? {} : { unitCost: c.unit_cost, costCurrency: c.cost_currency, costOrig: c.cost_orig, costRate: c.cost_rate };
 };
 export async function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null) {
   writable();

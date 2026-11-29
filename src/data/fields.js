@@ -68,6 +68,25 @@ export function unitCost(v) {
   return n;
 }
 
+/** A delivery's cost (026, 027): a kip amount, or { currency, amount, rate }
+ * for one in baht, dollars or yuan. Gives { unit_cost (kip), cost_currency,
+ * cost_orig, cost_rate } (the last three only for another currency), or null
+ * for none. The kip is orig x rate, as delivery_kip() works it out. */
+export function deliveryCost(v) {
+  if (v == null || v === "") return null;
+  if (typeof v != "object") {
+    const c = unitCost(v);
+    return c == null ? null : { unit_cost: c };
+  }
+  const cur = ["THB", "USD", "CNY"].includes(v.currency) ? v.currency : "LAK";
+  if (cur == "LAK") return deliveryCost(v.amount ?? null);
+  const a = unitCost(v.amount);
+  if (a == null) return null;
+  const r = +v.rate;
+  if (!(r > 0 && r < 1e9)) fail("err.rateBad");
+  return { unit_cost: Math.round(a * r * 100) / 100, cost_currency: cur, cost_orig: a, cost_rate: r };
+}
+
 /** Prices and cost belong to the owner (008_hardening.sql). Staff editing a
  * product send none of them, so the database never sees them try. */
 export const PRICE_KEYS = ["price", "price_wholesale", "wholesale_min_qty", "cost", "cost_orig", "cost_currency"];
