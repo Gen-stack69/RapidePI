@@ -31,6 +31,8 @@ const XF = {
   sumDec: [1, 0, 0, 165],
   signRole: [1, 0, 0, 0, "center"],
   signLine: [0, 0, 0, 0, "center"],
+  dateTime: [0, 0, 0, 166],
+  date: [0, 0, 0, 167],
 };
 const NAMES = Object.keys(XF);
 const IDX = Object.fromEntries(NAMES.map((n, i) => [n, i]));
@@ -57,7 +59,7 @@ function styles(font) {
   const side = (k) => `<${k} style="thin"><color rgb="FF7F7F7F"/></${k}>`;
   const fill = (rgb) => `<fill><patternFill patternType="solid"><fgColor rgb="${rgb}"/><bgColor indexed="64"/></patternFill></fill>`;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0"/><numFmt numFmtId="165" formatCode="#,##0.0##"/></numFmts><fonts count="5">${f("", 11)}${f("<b/>", 11)}${f("<b/>", 15)}${f("<b/>", 13)}${f("", 9, '<color rgb="FF555555"/>')}</fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill("FFE7E6E6")}${fill("FFF5F5F5")}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${side("left")}${side("right")}${side("top")}${side("bottom")}<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${NAMES.length}">${xf}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="4"><numFmt numFmtId="164" formatCode="#,##0"/><numFmt numFmtId="165" formatCode="#,##0.0##"/><numFmt numFmtId="166" formatCode="yyyy-mm-dd hh:mm:ss"/><numFmt numFmtId="167" formatCode="yyyy-mm-dd"/></numFmts><fonts count="5">${f("", 11)}${f("<b/>", 11)}${f("<b/>", 15)}${f("<b/>", 13)}${f("", 9, '<color rgb="FF555555"/>')}</fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill("FFE7E6E6")}${fill("FFF5F5F5")}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${side("left")}${side("right")}${side("top")}${side("bottom")}<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${NAMES.length}">${xf}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 }
 
 function sheetXml(sh) {

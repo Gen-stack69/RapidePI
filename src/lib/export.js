@@ -1,6 +1,6 @@
 // PDF / Excel / CSV / ZIP exports. Heavy libraries load only when used.
 import { toCsv } from "./csv.js";
-import { $, E, dt, download } from "./util.js";
+import { $, E, download } from "./util.js";
 import { t, lang } from "../i18n/index.js";
 import { saleNo } from "../data/apply.js";
 import { today as localToday } from "./expiry.js";
@@ -15,6 +15,19 @@ import boldUrl from "../assets/fonts/pdf-bold.ttf?url";
 // language, and the Excel file carries the plain table too, on a sheet called
 // "Data" that the importer reads.
 export const SETS = ["Inventory", "Sales", "Expiry", "Orders", "Movements"];
+
+const p2 = (n) => String(n).padStart(2, "0");
+/** 2026-11-28 11:03:23, the shop's own clock: the same in every spreadsheet,
+ * whatever its language (#11). The Excel "Data" sheet turns it into a real date. */
+export const isoTime = (x) => {
+  if (!x) return "";
+  const d = new Date(x);
+  return isNaN(d)
+    ? ""
+    : `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+};
+/** Kip to 2 decimals: a carton of 24 at ₭110,000 is ₭4,583.33 a unit, not 4583.333333 (#10). */
+export const money2 = (n) => Math.round((+n || 0) * 100) / 100;
 
 export const sets = (s) => {
   const bySku = new Map(s.items.map((i) => [i.id, i.sku])),
@@ -84,12 +97,12 @@ export const sets = (s) => {
         .map((l) => {
           const x = sale.get(l.sale_id);
           return [
-            dt(x.created_at),
+            isoTime(x.created_at),
             saleNo(x),
             l.sku,
             l.name,
             +l.qty,
-            +l.unit_price,
+            money2(l.unit_price),
             l.wholesale ? "yes" : "",
             +l.line_total,
             x.method,
@@ -113,7 +126,7 @@ export const sets = (s) => {
     Orders: [
       ["Date", "Type", "SKU", "Qty", "Party", "Status"],
       ...s.orders.map((o) => [
-        dt(o.created_at),
+        isoTime(o.created_at),
         o.type == "in" ? "Inbound" : "Outbound",
         sku(o.item_id),
         +o.qty,
@@ -125,7 +138,7 @@ export const sets = (s) => {
       // User and Reason appended (025), never inserted.
       ["Date", "SKU", "Type", "Qty", "Note", "User", "Reason"],
       ...s.movements.map((m) => [
-        dt(m.created_at),
+        isoTime(m.created_at),
         m.sku,
         m.type == "in" ? "In" : "Out",
         +m.qty,

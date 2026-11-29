@@ -231,7 +231,7 @@ const BUILD = {
             l.sku,
             l.name + (l.pack_qty ? ` (${+l.pack_qty} × ${l.pack_name})` : ""),
             +l.qty,
-            +l.unit_price,
+            Math.round(+l.unit_price * 100) / 100,
             +l.line_total,
             // The sale's VAT shared out over its lines, so the lines add up to it.
             +x.subtotal ? Math.round(((+x.vat || 0) * l.line_total * 100) / x.subtotal) / 100 : 0,
@@ -508,9 +508,19 @@ export function reportSheet(R) {
 }
 
 /** The plain table as a sheet: the importer reads this one back. */
+// "2026-11-28 11:03:23" or "2026-11-28" as an Excel date number (days since
+// 1899-12-30), so the Data sheet has real dates that sort and filter (#11).
+const ISO = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}):(\d{2}))?$/;
+export const excelDate = (v) => {
+  const m = ISO.exec(String(v ?? ""));
+  if (!m) return null;
+  const [, y, mo, d, h = 0, mi = 0, s = 0] = m;
+  return { v: Date.UTC(+y, mo - 1, +d, +h, +mi, +s) / 864e5 + 25569, s: m[4] ? "dateTime" : "date" };
+};
+const DATE_COL = /^(date|expiry|next expiry)$/i;
 export const dataSheet = (r) => ({
   name: "Data",
-  rows: r.map((row, i) => row.map((v) => (i ? v : { v, s: "bold" }))),
+  rows: r.map((row, i) => row.map((v, c) => (i ? (DATE_COL.test(r[0][c]) && excelDate(v)) || v : { v, s: "bold" }))),
   widths: r[0].map((h) => Math.max(10, Math.min(30, String(h).length + 4))),
 });
 

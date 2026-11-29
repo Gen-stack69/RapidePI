@@ -9,7 +9,7 @@ import { state, isOwner, canWrite, cashierUi } from "../data/store.js";
 import { lookupCode, status } from "../lib/expiry.js";
 import { receiptHtml, printReceipt } from "../lib/receipt.js";
 import { isQr } from "../lib/camera.js";
-import { linePrice, priceOf, vatOf, saleNo, saleBatches, expiredQty } from "../data/apply.js";
+import { linePrice, priceOf, vatOf, saleNo, saleBatchQty, expiredQty } from "../data/apply.js";
 import { today } from "../lib/expiry.js";
 import { describe, tillQr, qrSvg, saleRef } from "../lib/payqr.js";
 
@@ -318,7 +318,7 @@ export function showReceipt(cid) {
   if (!sale) return;
   const id = sale.client_id,
     lines = state.saleLines.filter((l) => l.sale_id == sale.id),
-    html = receiptHtml(state.shop, sale, lines, saleBatches(state.movements, sale.id)),
+    html = receiptHtml(state.shop, sale, lines, saleBatchQty(state.movements, sale.id)),
     dlg = $("#dlg");
   dlg.innerHTML = `${html}<div class="row mt"><button class="b" data-act="posPrint" data-id="${E(id)}">${t(
     "pos.print",
@@ -335,7 +335,7 @@ export function printSale(cid) {
         state.shop,
         sale,
         state.saleLines.filter((l) => l.sale_id == sale.id),
-        saleBatches(state.movements, sale.id),
+        saleBatchQty(state.movements, sale.id),
       ),
     );
 }

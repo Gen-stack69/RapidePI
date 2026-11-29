@@ -7,13 +7,14 @@ import "@fontsource/noto-sans-lao/lao-400.css";
 import "@fontsource/noto-sans-lao/lao-500.css";
 import "@fontsource/noto-sans-lao/lao-600.css";
 import "@fontsource/noto-sans-lao/lao-700.css";
-import { $, E, toast, form, pickPhoto, checkExpiry, slashDate, dateText, fmt, num, dt, batchField, reasonFields, reasonOf } from "./lib/util.js";
+import { $, E, toast, form, pickPhoto, checkExpiry, slashDate, dateText, fmt, num, dt, batchField, reasonFields, reasonOf, download } from "./lib/util.js";
 import { t, tn, errText, setLang, other, applyStatic, fDateTime, fTime } from "./i18n/index.js";
 import { readTable, guessKind, guessColumns, build, KINDS } from "./lib/importer.js";
 import { exportSet, exportZip } from "./lib/export.js";
+import { toCsv } from "./lib/csv.js";
 import * as store from "./data/store.js";
 import { state, canWrite, isOwner, isCashier, cashierUi, CASHIER_SITE, CASHIER_URL } from "./data/store.js";
-import { PRICE_KEYS, waitingBoxes, packRow } from "./data/fields.js";
+import { PRICE_KEYS, waitingBoxes, packRow, importPlan } from "./data/fields.js";
 import { err } from "./i18n/index.js";
 
 const fail = (code, params) => {
@@ -183,7 +184,11 @@ function render(force) {
               ? `<em class="warn">${alerts}</em>`
               : ""
       }</a>`,
-  ).join("")}</div>`;
+  ).join("")}</div>${
+    // On a phone the header keeps only the shop, language and theme (#15): the
+    // whole-shop export moves here, into the "More" list.
+    cashierUi() ? "" : `<button type="button" class="btn navzip" data-act="zip">${t("hdr.zip")}</button>`
+  }`;
   // Phone: a bar along the bottom with the everyday screens; "More" opens the full list.
   const tabs = cashierUi()
     ? [["pos", "₭", "nav.tab.sell"], ["inv", "▦", "nav.tab.products"], ["scan", "▥", "nav.tab.scan"], ["sys", "☰", "nav.acct"]]
@@ -706,30 +711,61 @@ async function importFile(file) {
   const map = Object.fromEntries(KINDS[kind].map((f) => [f.k, +two[f.k]])),
     missing = KINDS[kind].filter((f) => f.req && map[f.k] < 0);
   if (missing.length) return toast(t("imp.need", { f: missing.map((f) => t("imp.f." + kind + "." + f.k)).join(", ") }), true);
-  const { records, dropped } = build(kind, tb.rows, map);
+  const { records, dropped, src, rejected } = build(kind, tb.rows, map);
   if (!records.length) return toast(t("msg.importEmpty"), true);
+  // Products already in the shop are marked in the preview and not counted (#14).
+  const plan = kind == "products" ? importPlan(records, state.items, state.packs) : null,
+    why = new Map((plan?.skip || []).map((s) => [s.x, s.why])),
+    fresh = plan ? plan.add.length : records.length;
   const head = {
-      products: ["imp.h.sku", "imp.h.name", "imp.h.qty", "imp.h.price"],
+      products: ["imp.h.sku", "imp.h.name", "imp.h.qty", "imp.h.price", "imp.h.status"],
       sales: ["imp.h.receipt", "imp.h.date", "imp.h.lines", "imp.h.total"],
     }[kind],
     cells = (x) =>
       kind == "products"
-        ? [x.sku, x.name, num(x.qty), fmt(x.price)]
+        ? [x.sku, x.name, num(x.qty), fmt(x.price), why.has(x) ? t("imp.skip." + why.get(x)) : t("imp.new")]
         : [x.ref, dt(x.at), num(x.lines.length), fmt(x.lines.reduce((a, l) => a + l.qty * l.price, 0) - x.discount)],
     preview = `<table class="rt mt"><thead><tr>${head.map((k) => `<th>${t(k)}</th>`).join("")}</tr></thead><tbody>${records
       .slice(0, 10)
-      .map((x) => `<tr>${cells(x).map((v) => `<td>${E(v ?? "")}</td>`).join("")}</tr>`)
+      .map((x) => `<tr${why.has(x) ? ' class="mut"' : ""}>${cells(x).map((v) => `<td>${E(v ?? "")}</td>`).join("")}</tr>`)
       .join("")}</tbody></table>`,
     note = `${t("imp.preview", { n: num(Math.min(10, records.length)), total: num(records.length) })}${
       dropped ? " " + t("imp.dropped", { n: num(dropped) }) : ""
-    }${kind == "sales" ? " " + t("imp.salesNote") : ""}${preview}`,
-    three = await form(t("imp.confirm"), [], t("imp.go", { n: num(records.length) }), note);
+    }${why.size ? " " + t("imp.willSkip", { n: num(why.size) }) : ""}${kind == "sales" ? " " + t("imp.salesNote") : ""}${preview}`;
+  if (!fresh) return importResult(0, plan, records, src, rejected, tb.head);
+  const three = await form(t("imp.confirm"), [], t("imp.go", { n: num(fresh) }), note);
   if (!three) return;
   toast(t("imp.working"));
-  let added, skipped;
-  if (kind == "products") (added = await store.importItems(records)), (skipped = records.length - added);
-  else ({ added, skipped } = await store.importSales(records));
+  if (kind == "products") return importResult(await store.importItems(records), plan, records, src, rejected, tb.head);
+  const { added, skipped } = await store.importSales(records);
   toast(t("imp.done", { added: num(added), skipped: num(skipped) }));
+}
+
+// What a product import did: "2 added, 1 skipped (already here: P0001), 1 row
+// left out (no SKU or name)", and the skipped and left-out rows to download,
+// each with the reason, to fix and import again (#14).
+async function importResult(added, plan, records, src, rejected, head) {
+  const skip = plan.skip,
+    some = (list) => list.slice(0, 5).join(", ") + (list.length > 5 ? "…" : ""),
+    parts = [t("imp.sumAdded", { n: num(added) })];
+  if (skip.length) parts.push(t("imp.sumSkipped", { n: num(skip.length), list: some(skip.map((s) => s.x.sku)) }));
+  if (rejected.length) parts.push(t("imp.sumLeftOut", { n: num(rejected.length) }));
+  const text = parts.join(", ") + ".";
+  if (!skip.length && !rejected.length) return toast(text);
+  const shown = form(t("imp.result"), [], t("imp.dlProblems"), E(text) + " " + E(t("imp.dlNote")));
+  const close = $("#dlg button[value=cancel]");
+  if (close) close.textContent = t("btn.close");
+  if (!(await shown)) return;
+  const rows = [
+    ...skip.map((s) => [...(src[records.indexOf(s.x)] || [s.x.sku, s.x.name]), t("imp.skip." + s.why)]),
+    ...rejected.map((r) => [...r, t("imp.leftOut")]),
+  ];
+  const n = Math.max(head.length, ...rows.map((r) => r.length - 1));
+  const pad = (r) => [...r.slice(0, -1), ...Array(n - (r.length - 1)).fill(""), r.at(-1)];
+  download(
+    new Blob(["\ufeff" + toCsv([pad([...head, t("imp.problem")]), ...rows.map(pad)])], { type: "text/csv;charset=utf-8" }),
+    "import-problems.csv",
+  );
 }
 
 const A = {

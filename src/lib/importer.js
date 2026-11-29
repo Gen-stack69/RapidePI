@@ -127,6 +127,12 @@ export function parseDate(v, order = "dmy") {
   if (typeof v == "number" && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)); // Excel serial
   const s = String(v ?? "").trim();
   if (!s) return null;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(s);
+  if (iso) {
+    const [, y, mo, d, hh = 0, mm = 0, ss = 0] = iso,
+      out = new Date(+y, mo - 1, +d, +hh, +mm, +ss);
+    return isNaN(out) || out.getMonth() != mo - 1 ? null : out;
+  }
   const m = DMY.exec(s);
   if (m) {
     let [, a, b, y, hh = 0, mm = 0, ss = 0, ap] = m;
@@ -136,8 +142,8 @@ export function parseDate(v, order = "dmy") {
     const out = new Date(y, mo - 1, d, hh, +mm, +ss);
     return isNaN(out) || out.getMonth() != mo - 1 ? null : out;
   }
-  const iso = new Date(s);
-  return isNaN(iso) ? null : iso;
+  const any = new Date(s);
+  return isNaN(any) ? null : any;
 }
 
 const TRANSFER = /transfer|bank|qr|bcel|onepay|ldb|jdb|card|wallet|ໂອນ/i;
@@ -152,8 +158,10 @@ export function build(kind, rows, map) {
       const n = number(get(r, k));
       return isNaN(n) ? d : n;
     };
-  let out = [];
-  if (kind == "products")
+  let out = [],
+    src = [],
+    rejected = [];
+  if (kind == "products") {
     out = rows
       .map((r) => ({
         sku: text(r, "sku") || text(r, "barcode"),
@@ -171,9 +179,12 @@ export function build(kind, rows, map) {
         expiry: importDate(get(r, "expiry")),
       }))
       // Something with an expiry date is consumable, whatever the kind column said.
-      .map((x) => (x.expiry ? { ...x, kind: "consumable" } : x))
-      .filter((x) => x.sku && x.name);
-  else {
+      .map((x) => (x.expiry ? { ...x, kind: "consumable" } : x));
+    // src[i]: the file row record i came from; rejected: rows missing a SKU or name.
+    src = rows.filter((r, i) => out[i].sku && out[i].name);
+    rejected = rows.filter((r, i) => !(out[i].sku && out[i].name));
+    out = out.filter((x) => x.sku && x.name);
+  } else {
     const order = dateOrder(rows.map((r) => get(r, "date"))),
       byRef = new Map();
     for (const r of rows) {
@@ -194,5 +205,5 @@ export function build(kind, rows, map) {
     // A discount can't be more than the receipt: the file is off, so cap it.
     for (const s of out) s.discount = Math.min(s.discount, s.lines.reduce((a, l) => a + l.qty * l.price, 0));
   }
-  return { records: out, dropped: kind == "sales" ? null : rows.length - out.length };
+  return { records: out, dropped: kind == "sales" ? null : rows.length - out.length, src, rejected };
 }

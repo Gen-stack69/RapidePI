@@ -1,3 +1,4 @@
+import fs from "node:fs";
 // Unit tests for pure front-end logic that needs no browser and no database.
 // Run: npm run test:unit
 import { pageAll, PAGE } from "../src/data/page.js";
@@ -1051,6 +1052,81 @@ await ok("reasons: checked as the database checks them (= 025)", async () => {
   eq(bad("remove", { code: "wrong_item" }), true, "a void reason for a removal");
   eq(bad("void", { code: "damaged" }), true, "a removal reason for a void");
   eq(checkReason("remove", { code: "damaged" }).code, "damaged", "fine");
+});
+
+// ---------- Batch C ----------
+await ok("#12 the receipt lists every batch a sale took, with its units", () => {
+  const shopId = "s",
+    ctx = { shopId, at: "2026-11-21T10:00:00Z", short: true },
+    d = {
+      items: [{ id: "m", shop_id: shopId, sku: "MILK", name: "Milk", qty: 13, price: 10, min_qty: 0 }],
+      packs: [],
+      lots: [{ id: "a", shop_id: shopId, item_id: "m", expiry: "2099-01-01", qty: 12, batch: "LOT-A" }],
+      ulots: [],
+      movements: [],
+      sales: [],
+      sale_lines: [],
+      orders: [],
+      customers: [],
+      settings: { [shopId]: {} },
+    };
+  const s = AP.sale(d, ctx, { id: "x9", client_id: "x9", lines: [{ item_id: "m", qty: 13 }], paid: 1e9 });
+  eq(JSON.stringify(AP.saleBatchQty(d.movements, s.id).get("m")), '[["LOT-A",12],[null,1]]', "12 from LOT-A, 1 with no number");
+  eq(AP.saleBatchQty([{ sale_id: "q", item_id: "z", type: "out", qty: 3, batch: null }], "q").has("z"), false, "no numbered batch: no batch line");
+  eq(
+    JSON.stringify(
+      AP.saleBatchQty(
+        [
+          { sale_id: "q", item_id: "z", type: "out", qty: 2, batch: "B", expiry: "2099-02-01" },
+          { sale_id: "q", item_id: "z", type: "out", qty: 1, batch: "A", expiry: "2099-01-01" },
+          { sale_id: "q", item_id: "z", type: "out", qty: 4, batch: "B", expiry: "2099-02-01" },
+          { sale_id: "q", item_id: "z", type: "in", qty: 9, batch: "B", expiry: "2099-02-01" },
+        ],
+        "q",
+      ).get("z"),
+    ),
+    '[["A",1],["B",6]]',
+    "soonest first, one line per batch, a void's stock coming back not counted",
+  );
+});
+await ok("#14 an import says which rows it will skip, and why", async () => {
+  const { importPlan, importable } = await import("../src/data/fields.js");
+  const items = [{ sku: "P0001", barcode: "885001" }],
+    packs = [{ barcode: "999" }],
+    list = [
+      { sku: "P0001", name: "Old" },
+      { sku: "P0002", name: "New", barcode: "885001" },
+      { sku: "P0003", name: "Box code", barcode: "999" },
+      { sku: "P0004", name: "Fine" },
+      { sku: "p0004", name: "Twice in the file" },
+    ];
+  const p = importPlan(list, items, packs);
+  eq(p.add.map((x) => x.sku).join(), "P0004", "one new");
+  eq(p.skip.map((s) => s.x.sku + ":" + s.why).join(), "P0001:sku,P0002:code,P0003:code,p0004:sku", "reasons");
+  eq(importable(list, items, packs).length, 1, "importable() agrees");
+  const { records, dropped, src, rejected } = IM.build("products", [["A1", "Apple"], ["", "No SKU"], ["B2", ""], ["C3", "Cherry"]], {
+    sku: 0,
+    name: 1,
+  });
+  eq(records.length + "/" + dropped + "/" + rejected.length, "2/2/2", "two in, two left out");
+  eq(src.map((r) => r[0]).join(), "A1,C3", "each record knows its file row");
+  eq(rejected.map((r) => r[1]).join(), "No SKU,", "the rows left out");
+});
+await ok("#10 #11 exports: ISO dates, real Excel dates, prices to 2 decimals", async () => {
+  const { excelDate } = await import("../src/lib/report.js");
+  eq(JSON.stringify(excelDate("2026-11-28 11:03:23")), JSON.stringify({ v: 46354.46068287037, s: "dateTime" }), "date and time");
+  eq(excelDate("2026-11-28").v + excelDate("2026-11-28").s, "46354date", "a date");
+  eq(excelDate("11/28/2026"), null, "not ISO: left as text");
+  const sheet = dataSheet([["Date", "Receipt", "Next expiry"], ["2026-11-28 11:03:23", "2026-11-28", "2026-12-01"]]);
+  eq(typeof sheet.rows[1][0].v + "/" + sheet.rows[1][1] + "/" + sheet.rows[1][2].s, "number/2026-11-28/date", "only the date columns");
+  const blob = await xlsxBlob([dataSheet([["SKU", "Name", "Next expiry"], ["A", "Apple", "2026-12-05"]])]);
+  const { rows } = await readTable(new File([await blob.arrayBuffer()], "x.xlsx"));
+  eq(IM.importDate(rows[0][2]), "2026-12-05", "a real date cell imports back as the same day");
+  const d = IM.parseDate("2026-11-28 11:03:23");
+  eq([d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].join(), "2026,11,28,11,3", "the CSV time reads back on the shop's clock");
+  eq(IM.parseDate("2026-02-30"), null, "no 30 February");
+  const src = fs.readFileSync(new URL("../src/lib/export.js", import.meta.url), "utf8");
+  eq(/money2\(l\.unit_price\)/.test(src) && !/\bdt\(/.test(src), true, "export: unit price rounded, no locale dates");
 });
 
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
