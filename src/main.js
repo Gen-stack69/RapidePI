@@ -15,6 +15,7 @@ import { toCsv } from "./lib/csv.js";
 import * as store from "./data/store.js";
 import { state, canWrite, isOwner, isCashier, cashierUi, CASHIER_SITE, CASHIER_URL } from "./data/store.js";
 import { PRICE_KEYS, waitingBoxes, packRow, importPlan } from "./data/fields.js";
+import { avgCost } from "./data/apply.js";
 import { err } from "./i18n/index.js";
 
 const fail = (code, params) => {
@@ -659,6 +660,18 @@ async function countPack(packId) {
   toast(t("msg.boxCounted", { n: num(n * +f.size), unit }));
 }
 
+// Stock coming in: what one unit of this delivery cost (#6, 026). The owner
+// only (costs are the owner's); filled in with today's cost, so leaving it
+// changes nothing. A different cost makes the product's cost the average.
+const costField = (it) =>
+  isOwner() ? [{ k: "cost", label: t("f.recvCost"), type: "number", value: +it.cost || "", hint: t("f.recvCostHint") }] : [];
+/** "The cost becomes ₭2,500" while typing, when the delivery's cost differs. */
+function newCost(it, qty, cost) {
+  const now = state.items.find((x) => x.id == it.id) || it;
+  if (cost == null || String(cost).trim() == "" || !(+qty > 0) || !(+cost >= 0) || +cost == +now.cost) return "";
+  return t("f.newCost", { c: fmt(avgCost(now.qty, now.cost, +qty, +cost)) });
+}
+
 // Import wizard: the file -> what it holds -> which column is which -> check -> import.
 async function importFile(file) {
   let tb;
@@ -826,6 +839,7 @@ const A = {
                 hint: t("f.expiryHint"),
               },
               batchField(),
+              ...costField(it),
             ]
           : // Taking stock out by hand says why (025): the owner's check on shrinkage.
             reasonFields("remove")),
@@ -840,11 +854,12 @@ const A = {
           if (dir < 0 && q > now) return t("err.removeTooMany", { n: num(now) });
           const why = dir < 0 ? reasonOf(f) : null;
           if (why?.why) return why.why;
-          await store.adjust(it.id, dir * q, "manual", (dated && f.expiry) || null, why);
+          await store.adjust(it.id, dir * q, "manual", (dated && f.expiry) || null, why, dated ? f.cost : null);
           const batch = (dated && f.batch?.trim()) || "";
           if (batch) await store.setLotBatch(it.id, f.expiry || null, batch);
           return "";
         },
+        dated ? (fm) => newCost(it, fm.elements.q?.value, fm.elements.cost?.value) : null,
       );
     if (!f) return;
     toast(t("msg.adjusted", { sku: it.sku, sign: dir > 0 ? "+" : "−", q: +f.q }));
@@ -875,10 +890,12 @@ const A = {
             hint: t("f.expiryHint"),
           },
           batchField(),
+          ...costField(it),
         ],
         t("ord.complete"),
         "",
-        async (f) => (await store.completeOrder(el.dataset.id, f.expiry || null, f.batch?.trim() || ""), ""),
+        async (f) => (await store.completeOrder(el.dataset.id, f.expiry || null, f.batch?.trim() || "", f.cost), ""),
+        (fm) => newCost(it, o.qty, fm.elements.cost?.value),
       );
       if (!f) return;
     } else await store.completeOrder(el.dataset.id, null, "");
@@ -1273,7 +1290,7 @@ function switchLang(l) {
 
 // The scanner's expiry box only matters when receiving.
 function syncScanView() {
-  for (const l of [$("#sexpl"), $("#sbatchl")]) if (l) l.hidden = $("#mode").value != "in";
+  for (const l of [$("#sexpl"), $("#sbatchl"), $("#scostl")]) if (l) l.hidden = $("#mode").value != "in";
 }
 
 const INPUT = {

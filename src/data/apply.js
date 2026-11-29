@@ -10,7 +10,8 @@
 // lots are the dated batches and ulots the no-date ones (019: a delivery with a batch no. but no date),
 // settings maps shop id → { auto_reorder, vat_rate, ... }. Lists are changed in place.
 // ctx: { shopId, userId, at (ISO time it happened), short (may go below zero),
-//        reason, reasonText (why stock left by hand, a void, a write-off: 025) }
+//        reason, reasonText (why stock left by hand, a void, a write-off: 025),
+//        unitCost (what one unit of stock coming in cost: 026) }
 import { err } from "../i18n/index.js";
 import { today } from "../lib/expiry.js";
 
@@ -22,6 +23,17 @@ const drop = (list, gone) => {
   for (let i = list.length; i--; ) if (gone(list[i])) list.splice(i, 1);
 };
 const at = (ctx) => ctx.at || new Date().toISOString();
+/** The product's cost after receiving inQty at inCost a unit (#6, = avg_cost()
+ * in 026): the weighted average of the stock on hand and the delivery, to 2
+ * decimals. Nothing on hand, or no cost known yet: the delivery's cost. */
+export function avgCost(qty, cost, inQty, inCost) {
+  const r = (n) => Math.round(n * 100) / 100;
+  qty = +qty || 0;
+  cost = +cost || 0;
+  if (qty <= 0 || cost <= 0) return r(+inCost);
+  return r((qty * cost + +inQty * +inCost) / (qty + +inQty));
+}
+
 // Who and why, on every movement (025): the reason only when one was given.
 const why = (ctx) => ({
   reason_code: ctx.reason || null,
@@ -79,6 +91,8 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
       sale_id: saleId,
       created_at: at(ctx),
       ...why(ctx),
+      // what one unit of a delivery cost (026)
+      ...(type == "in" && ctx.unitCost != null ? { unit_cost: +ctx.unitCost } : {}),
     });
   if (delta > 0) {
     // Lots never hold more than the stock: units that only fill a hole left
@@ -139,6 +153,12 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
     if (left) log("out", left, null);
     drop(db.lots, (l) => l.qty <= 0);
     drop(U(db), (l) => l.qty <= 0);
+  }
+  // Received at a cost (026): the product's cost becomes the average. The
+  // usual cost again changes nothing, so a cost typed in baht stays so.
+  if (delta > 0 && ctx.unitCost != null) {
+    const c = avgCost(it.qty, it.cost, delta, ctx.unitCost);
+    if (c != +it.cost) Object.assign(it, { cost: c, cost_orig: null, cost_currency: "LAK" });
   }
   it.qty = q;
   it.updated_at = new Date().toISOString();

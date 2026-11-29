@@ -1129,5 +1129,60 @@ await ok("#10 #11 exports: ISO dates, real Excel dates, prices to 2 decimals", a
   eq(/money2\(l\.unit_price\)/.test(src) && !/\bdt\(/.test(src), true, "export: unit price rounded, no locale dates");
 });
 
+// ---------- #6 / 026: cost of stock received ----------
+await ok("#6 avgCost: the weighted average, as avg_cost() in 026", () => {
+  eq(AP.avgCost(10, 2000, 10, 3000), 2500, "10 at 2,000 + 10 at 3,000");
+  eq(AP.avgCost(0, 2000, 10, 3000), 3000, "nothing on hand: the delivery's cost");
+  eq(AP.avgCost(-2, 2000, 10, 3000), 3000, "below zero on hand (offline sales): the delivery's cost");
+  eq(AP.avgCost(10, 0, 10, 3000), 3000, "no cost known yet: the delivery's cost");
+  eq(AP.avgCost(20, 2500, 1, 3000), 2523.81, "to 2 decimals");
+});
+await ok("#6 receiving at a cost: the product's cost averages, the movement keeps the delivery's", () => {
+  const shopId = "s",
+    ctx = { shopId, at: "2026-11-29T10:00:00Z" },
+    d = {
+      items: [{ id: "b", shop_id: shopId, sku: "BEER", name: "Beer", qty: 10, cost: 2000, cost_orig: 0.9, cost_currency: "THB", price: 5000, min_qty: 0 }],
+      packs: [{ id: "c", shop_id: shopId, item_id: "b", name: "Carton", size: 10, barcode: "CTN" }],
+      pack_receipts: [],
+      lots: [],
+      ulots: [],
+      movements: [],
+      sales: [],
+      sale_lines: [],
+      orders: [],
+      customers: [],
+      settings: { [shopId]: {} },
+    };
+  AP.stockMove(d, { ...ctx, unitCost: 2000 }, "b", 5, "manual");
+  eq(d.items[0].cost_currency, "THB", "the usual cost again: a cost in baht stays so");
+  AP.stockMove(d, { ...ctx, unitCost: 3000 }, "b", 15, "manual");
+  eq(d.items[0].cost + " " + d.items[0].cost_currency + " " + d.items[0].cost_orig, "2500 LAK null", "15 at 2,000 + 15 at 3,000");
+  eq(d.movements.at(-1).unit_cost, 3000, "the movement");
+  AP.stockMove(d, ctx, "b", 1, "manual");
+  eq(d.items[0].cost, 2500, "no cost given: unchanged");
+  eq("unit_cost" in d.movements.at(-1), false, "and none on the movement");
+  AP.stockMove(d, { ...ctx, unitCost: 9999 }, "b", -1, "manual", null, null, null);
+  eq(d.items[0].cost, 2500, "stock going out never moves the cost");
+  AP.receivePack(d, { ...ctx, unitCost: 1000 }, "c", 1, null); // 30 at 2,500 + 10 at 1,000
+  eq(d.items[0].cost, 2125, "a carton received at a unit cost");
+});
+await ok("#6 the delivery cost as typed", async () => {
+  const { unitCost } = await import("../src/data/fields.js");
+  eq(unitCost(""), null, "empty: none");
+  eq(unitCost("  "), null, "blank: none");
+  eq(unitCost(null), null, "null: none");
+  eq(unitCost("3000"), 3000, "a number");
+  eq(unitCost(0), 0, "free goods are zero");
+  let threw = false;
+  try {
+    unitCost(-1);
+  } catch (e) {
+    threw = e.code == "err.costBad";
+  }
+  eq(threw, true, "below zero refused");
+  const src = fs.readFileSync(new URL("../src/data/remote.js", import.meta.url), "utf8");
+  eq(/p_unit_cost: a\.unit_cost/.test(src), true, "sent to the server only with a cost");
+});
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
 process.exit(fails ? 1 : 0);

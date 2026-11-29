@@ -9,7 +9,7 @@ import * as apply from "./apply.js";
 import * as Q from "./queue.js";
 import * as C from "./cache.js";
 import { mergeChanges } from "./delta.js";
-import { costFields, packRow, amount, keepOwnerPrices, checkReason, importable } from "./fields.js";
+import { costFields, packRow, amount, keepOwnerPrices, checkReason, importable, unitCost } from "./fields.js";
 import { toJpeg, productJpeg } from "../lib/photo.js";
 
 // Before 010_receive_packs.sql is run there is no pack_receipts table: the
@@ -52,6 +52,7 @@ function friendly(e) {
   if (/has no products/i.test(m)) return err("err.emptySale");
   if (/already voided/i.test(m)) return err("err.saleVoided");
   if (/only the owner/i.test(m)) return err("err.noPerm");
+  if (/cost must be zero or more/i.test(m)) return err("err.costBad");
   if (/lot not found/i.test(m)) return err("err.lotNotFound");
   // Chrome, Safari and Firefox word a lost connection differently.
   if (/failed to fetch|load failed|network/i.test(m)) return err("err.offline");
@@ -451,15 +452,29 @@ export async function setItemPhoto(itemId, file) {
 // at once, worked out by apply.js on top of the last copy from the server.
 
 // reason { code, text }: needed to take stock out by hand (025).
-export function adjust(id, delta, note = "manual", expiry = null, reason = null) {
+// cost: what one unit of stock coming in cost (026), owner only. Sent only
+// when there is one, so stock still goes in on a server before 026.
+const costArg = (cost) => {
+  const c = unitCost(cost);
+  if (c != null && state.role != "owner") fail("err.noPerm");
+  return c == null ? {} : { unit_cost: c };
+};
+export function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null) {
   const r = (delta < 0 && note == "manual") || reason ? checkReason("remove", reason) : null;
-  return queued("adjust", { item_id: id, delta, note, expiry: expiry || null, ...(r ? { reason: r.code, reason_text: r.text } : {}) });
+  return queued("adjust", {
+    item_id: id,
+    delta,
+    note,
+    expiry: expiry || null,
+    ...(r ? { reason: r.code, reason_text: r.text } : {}),
+    ...(delta > 0 ? costArg(cost) : {}),
+  });
 }
 
 /** Boxes of a pack arrive: counted ones go into stock, others wait (receive_pack). */
-export function receivePack(packId, boxes, expiry = null) {
+export function receivePack(packId, boxes, expiry = null, cost = null) {
   const p = state.packs.find((x) => x.id == packId) || fail("err.packNotFound");
-  return queued("box", { pack_id: p.id, item_id: p.item_id, boxes: +boxes, expiry: expiry || null });
+  return queued("box", { pack_id: p.id, item_id: p.item_id, boxes: +boxes, expiry: expiry || null, ...costArg(cost) });
 }
 
 /** The batch / production number of the stock of one date (016). add: put
@@ -545,7 +560,12 @@ const SEND = {
       p_client_id: r.id,
       p_at: r.at,
       p_offline: r.offline,
-      ...(a.reason ? { p_reason: a.reason, p_reason_text: a.reason_text } : {}),
+      // With a cost: the version of 026, which takes every argument.
+      ...(a.unit_cost != null
+        ? { p_reason: a.reason || null, p_reason_text: a.reason_text || null, p_unit_cost: a.unit_cost }
+        : a.reason
+          ? { p_reason: a.reason, p_reason_text: a.reason_text }
+          : {}),
     }),
   box: (r, a) =>
     rpc("receive_pack", {
@@ -555,6 +575,7 @@ const SEND = {
       p_client_id: r.id,
       p_at: r.at,
       p_offline: r.offline,
+      ...(a.unit_cost != null ? { p_unit_cost: a.unit_cost } : {}),
     }),
   batch: (r, a) => rpc("set_lot_batch", { p_item: a.item_id, p_expiry: a.expiry, p_batch: a.batch, p_add: a.add }),
   writeoff: (r, a) =>
@@ -584,6 +605,7 @@ const ctxFor = (r) => ({
   short: true,
   reason: r.args?.reason || null,
   reasonText: r.args?.reason_text || null,
+  unitCost: r.args?.unit_cost ?? null,
 });
 function applyRecord(db, r) {
   const a = r.args,
@@ -783,9 +805,11 @@ export const addOrder = (o) => write(sb.from("orders").insert({ ...o, shop_id: s
 // expiry: the date on goods received by an inbound order (013_order_expiry.sql).
 // Sent only when there is one, so this works against a database without 013.
 // batch: the batch / production number on those goods (016), kept with the date.
-export async function completeOrder(id, expiry = null, batch = "") {
-  const o = state.orders.find((x) => x.id == id);
-  const args = expiry ? { p_order: id, p_expiry: expiry } : { p_order: id };
+export async function completeOrder(id, expiry = null, batch = "", cost = null) {
+  const o = state.orders.find((x) => x.id == id),
+    c = o?.type == "in" ? costArg(cost).unit_cost : undefined;
+  // With a cost: complete_order of 026 (every argument); without, as before.
+  const args = c != null ? { p_order: id, p_expiry: expiry || null, p_unit_cost: c } : expiry ? { p_order: id, p_expiry: expiry } : { p_order: id };
   if (!(batch && o)) return write(sb.rpc("complete_order", args));
   await must(sb.rpc("complete_order", args));
   await write(sb.rpc("set_lot_batch", { p_item: o.item_id, p_expiry: expiry || null, p_batch: batch, p_add: true }));

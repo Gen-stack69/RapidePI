@@ -58,6 +58,16 @@ export const amount = (v) => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 
+/** The cost of one unit of a delivery (026), or null for none: an empty box,
+ * or not a number. Below zero is refused, as the database does. */
+export function unitCost(v) {
+  if (v == null || String(v).trim() == "") return null;
+  const n = +v;
+  if (!Number.isFinite(n)) return null;
+  if (n < 0 || n >= 1e12) fail("err.costBad");
+  return n;
+}
+
 /** Prices and cost belong to the owner (008_hardening.sql). Staff editing a
  * product send none of them, so the database never sees them try. */
 export const PRICE_KEYS = ["price", "price_wholesale", "wholesale_min_qty", "cost", "cost_orig", "cost_currency"];

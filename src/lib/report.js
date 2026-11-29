@@ -349,6 +349,7 @@ const BUILD = {
         col("name"),
         col("in", "n"),
         col("out", "n"),
+        col("unitCost", "m"),
         col("note"),
         col("reason"),
         col("user"),
@@ -360,6 +361,7 @@ const BUILD = {
           bySku.get(m.sku)?.name || "",
           inQ(m) || "",
           outQ(m) || "",
+          m.unit_cost != null ? +m.unit_cost : "",
           m.note || "",
           reasonLabel(m.reason_code, m.reason_text),
           whoOf(s, m.created_by),
@@ -370,7 +372,7 @@ const BUILD = {
       period: list.length ? `${dmy(list[0].created_at)} – ${dmy(new Date())}` : "",
       tables: [
         { title: t("rp.byProduct"), cols: sumCols, groups: [{ title: "", rows: sumRows, total: tot(sumRows, [4, 5, 6], 7) }], grand: null },
-        { title: t("rp.detail"), cols: detCols, groups: [{ title: "", rows: detRows, total: tot(detRows, [4, 5], 9) }], grand: null },
+        { title: t("rp.detail"), cols: detCols, groups: [{ title: "", rows: detRows, total: tot(detRows, [4, 5], 10) }], grand: null },
       ],
       summary: [[t("rp.s.moves"), list.length, "n"]],
     };
