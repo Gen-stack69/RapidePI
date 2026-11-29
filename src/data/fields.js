@@ -9,18 +9,31 @@ const fail = (code, params) => {
 /** Rows of a product import that can be added: not a SKU the shop has, and
  * not a barcode (or code) already on a product or a box, here or earlier in
  * the file (025: one barcode, one product). The rest count as skipped. */
-export function importable(list, items, packs) {
+export const importable = (list, items, packs) => importPlan(list, items, packs).add;
+
+/** importable(), with the reason for each row it skips: { add, skip: [{ x, why }] },
+ * why "sku" (the SKU is already a product, or twice in the file) or "code"
+ * (the barcode is already on a product or a box). The import preview and
+ * its result use it (#14). */
+export function importPlan(list, items, packs) {
   const key = (v) => String(v ?? "").trim().toLowerCase(),
     skus = new Set(items.map((i) => key(i.sku))),
-    codes = new Set([...items.flatMap((i) => [i.barcode, i.sku]), ...packs.map((p) => p.barcode)].filter(Boolean).map(key));
-  return list.filter((x) => {
+    codes = new Set([...items.flatMap((i) => [i.barcode, i.sku]), ...packs.map((p) => p.barcode)].filter(Boolean).map(key)),
+    add = [],
+    skip = [];
+  for (const x of list) {
     const sku = key(x.sku),
-      code = key(x.barcode || x.sku);
-    if (!sku || skus.has(sku) || codes.has(code)) return false;
+      code = key(x.barcode || x.sku),
+      why = !sku || skus.has(sku) ? "sku" : codes.has(code) ? "code" : null;
+    if (why) {
+      skip.push({ x, why });
+      continue;
+    }
     skus.add(sku);
     codes.add(code).add(sku);
-    return true;
-  });
+    add.push(x);
+  }
+  return { add, skip };
 }
 
 // Why stock left (025): the codes the database takes for each. A write-off

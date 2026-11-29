@@ -4,7 +4,14 @@ import { $, E, fmt, num, dt } from "./util.js";
 import { t } from "../i18n/index.js";
 import { saleNo } from "../data/apply.js";
 
-// batches: item id → batch number(s) the stock left from (saleBatches).
+// batches: item id → [[batch number or null, units], …] (saleBatchQty).
+// One batch: "Batch: LOT-A". More: "Batch: LOT-A ×12, (no batch) ×1" (#12).
+export const batchText = (list) =>
+  !list?.length
+    ? ""
+    : list.length == 1
+      ? list[0][0] || ""
+      : list.map(([b, n]) => `${b || t("rc.noBatch")} ×${num(n)}`).join(", ");
 export function receiptHtml(shop, sale, lines, batches = new Map()) {
   const row = (a, b, cls = "") => `<tr class="${cls}"><td>${a}</td><td>${b}</td></tr>`;
   return `<div class="receipt"><h4>${E(shop.name)}</h4><p class="c">${t("rc.no", { n: saleNo(sale) })}<br>${dt(
@@ -23,7 +30,7 @@ export function receiptHtml(shop, sale, lines, batches = new Map()) {
               }`,
           fmt(l.line_total),
           "sub",
-        )}${batches.get(l.item_id) ? `<tr class="sub"><td colspan="2"><small>${t("rc.batch", { b: E(batches.get(l.item_id)) })}</small></td></tr>` : ""}`,
+        )}${batchText(batches.get(l.item_id)) ? `<tr class="sub"><td colspan="2"><small>${t("rc.batch", { b: E(batchText(batches.get(l.item_id))) })}</small></td></tr>` : ""}`,
     )
     .join("")}</table><table class="sum">${row(t("pos.subtotal"), fmt(sale.subtotal))}${
     +sale.discount ? row(t("pos.discount"), "−" + fmt(sale.discount)) : ""

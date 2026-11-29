@@ -510,6 +510,32 @@ export function saleBatches(movements, saleId) {
   return m;
 }
 
+/** Where each product's units came from, for the receipt (#12): item id →
+ * [[batch number or null, units], …], numbered batches soonest date first and
+ * stock with no number last. Only products that left at least one numbered
+ * batch are listed. */
+export function saleBatchQty(movements, saleId) {
+  const per = new Map();
+  const mine = (movements || [])
+    .filter((mv) => mv.sale_id == saleId && mv.type == "out" && mv.item_id)
+    .sort(
+      (a, b) =>
+        (a.batch ? 0 : 1) - (b.batch ? 0 : 1) ||
+        String(a.expiry || "9999").localeCompare(String(b.expiry || "9999")) ||
+        String(a.batch || "").localeCompare(String(b.batch || ""), undefined, { numeric: true }),
+    );
+  for (const mv of mine) {
+    const list = per.get(mv.item_id) || [],
+      b = mv.batch || null,
+      row = list.find((r) => r[0] == b);
+    if (row) row[1] += +mv.qty;
+    else list.push([b, +mv.qty]);
+    per.set(mv.item_id, list);
+  }
+  for (const [k, list] of per) if (!list.some((r) => r[0])) per.delete(k);
+  return per;
+}
+
 /** Units in and out (the Dashboard's stock-movement chart). A voided sale
  * never happened: its units going out and the void bringing them back are
  * both left out. */

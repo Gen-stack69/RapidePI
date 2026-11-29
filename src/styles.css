@@ -211,6 +211,14 @@ header {
 .wrap > * {
   min-width: 0;
 }
+/* A laptop (900–1300 px): a narrower menu leaves the till and the product
+   table room for every control (#8). */
+@media (max-width: 1300px) {
+  .wrap {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 18px;
+  }
+}
 
 .card {
   background: var(--card-bg);
@@ -390,6 +398,29 @@ td {
 .rt td.act {
   white-space: normal;
   min-width: 168px;
+}
+/* When a wide table scrolls sideways, its buttons stay in view on the right (#8). */
+@media (min-width: 701px) {
+  .ts .rt td.act,
+  .ts .rt:has(td.act) thead th:last-child {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: linear-gradient(var(--card-bg), var(--card-bg)), var(--bg);
+    box-shadow: -10px 0 10px -10px #0006;
+  }
+  /* The card's own padding to the right of the buttons: covered too, so rows
+     scrolling underneath don't show through it. */
+  .ts .rt td.act:after,
+  .ts .rt:has(td.act) thead th:last-child:after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 100%;
+    width: 20px;
+    background: inherit;
+  }
 }
 /* Long SKUs (YOG-STRAWBERRY-500) break after a dash. */
 .rt td.sku {
@@ -700,13 +731,52 @@ h3 .more {
     box-shadow: 0 -12px 40px #0009;
   }
 }
+/* The whole-shop export in the phone's "More" list (#15). */
+.navzip {
+  display: none;
+}
 @media (max-width: 700px) {
+  /* One row on a phone: the shop, then language and theme. The scanner is in
+     the tabs and the "More" list, and Export .ZIP is in "More" (#15). */
   header {
-    padding: 12px 4vw;
-    gap: 10px;
+    padding: 10px 4vw;
+    gap: 8px;
   }
   .brand {
+    flex: 1 1 110px;
+    min-width: 0;
+  }
+  .brand svg {
+    width: 36px;
+    height: 36px;
+    flex: none;
+  }
+  .brand > div {
+    min-width: 0;
+  }
+  .brand h1 {
+    font-size: 19px;
+  }
+  .clk {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  header [data-act="scanView"],
+  header #hdrzip {
+    display: none;
+  }
+  header .btn {
+    flex: none;
+  }
+  header #install {
     flex: 1 1 100%;
+  }
+  .navzip {
+    display: flex;
+    width: 100%;
+    justify-content: center;
+    margin-top: 10px;
   }
   .btn {
     flex: 1 1 auto;
@@ -965,6 +1035,17 @@ tr.void td {
 .pos > div:first-child > * + * {
   margin-top: 22px;
 }
+/* The cart's width decides how a cart line is laid out, not the screen's:
+   on a laptop the cart column can be as narrow as a phone (#8). */
+.pos > div:first-child {
+  container-type: inline-size;
+}
+@media (max-width: 1300px) {
+  .pos {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 18px;
+  }
+}
 /* The payment card's own column, as tall as the cart beside it. The card
    stays in view while the cart scrolls, but only within this column, so it
    can never slide down over Today's sales below. */
@@ -1121,8 +1202,8 @@ table.cart td {
     position: static;
   }
 }
-@media (max-width: 700px) {
-  /* A cart line on a phone: name on top, quantity and total below it. */
+@container (max-width: 560px) {
+  /* A narrow cart (a phone, or a laptop): name on top, quantity and total below it. */
   table.cart tr {
     display: grid;
     grid-template-columns: 1fr auto auto;
