@@ -12,10 +12,6 @@ import { mergeChanges } from "./delta.js";
 import { costFields, packRow, amount, keepOwnerPrices, checkReason, importable, deliveryCost } from "./fields.js";
 import { toJpeg, productJpeg } from "../lib/photo.js";
 
-// Before 010_receive_packs.sql is run there is no pack_receipts table: the
-// shop still opens, with no boxes waiting.
-const none = { rows: [], total: 0 };
-
 const url = import.meta.env.VITE_SUPABASE_URL,
   key = import.meta.env.VITE_SUPABASE_ANON_KEY;
 export const configured = !!(url && key);
@@ -96,7 +92,6 @@ export const joinShop = (code) => must(sb.rpc("join_shop", { p_code: code }));
 export async function openShop(m) {
   state.shop = m.shops;
   state.role = m.role;
-  localStorage.lastShop = state.shop.id;
   server = null;
   // This device's copy, if recent: the shop opens from it at once, and only
   // what changed since is downloaded (022). Otherwise the whole shop.
@@ -158,11 +153,7 @@ export function refresh() {
     const id = state.shop.id,
       had = sentSince.length;
     const { data: ch, error } = await sb.rpc("sync_changes", { p_shop: id, p_since: server.cursor });
-    // PGRST202: the server has no sync_changes (022 not run there yet).
-    if (error) {
-      if (error.code == "PGRST202" || /sync_changes/i.test(error.message || "")) return reload();
-      throw friendly(error);
-    }
+    if (error) throw friendly(error);
     if (state.shop?.id != id) return;
     if (!ch || ch.too_many) return reload();
     server = { ...mergeChanges(server, ch), cursor: ch.now };
@@ -200,8 +191,8 @@ export async function reload() {
     since = new Date(Date.now() - 30 * 864e5).toISOString(),
     sel = (table) => sb.from(table).select("*", { count: "exact" }).eq("shop_id", id);
   // The server's clock before reading: later changes are fetched from here
-  // (refresh). Missing (022 not run yet): every refresh is a full download.
-  const clock = await rpc("sync_changes", { p_shop: id, p_since: null }).catch(() => null);
+  // (refresh).
+  const clock = await rpc("sync_changes", { p_shop: id, p_since: null });
   const [items, orders, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts] =
     await Promise.all([
     all(() => sel("items").order("sku")),
@@ -221,9 +212,7 @@ export async function reload() {
     all(() => sel("packs").order("created_at").order("id")),
     all(() => sel("customers").order("name").order("id")),
     // Every box still waiting to be counted, and the last 30 days' deliveries.
-    all(() => sel("pack_receipts").or(`size.is.null,created_at.gte."${since}"`).order("created_at").order("id")).catch(
-      () => none,
-    ),
+    all(() => sel("pack_receipts").or(`size.is.null,created_at.gte."${since}"`).order("created_at").order("id")),
   ]);
   server = {
     items: items.rows,
@@ -453,23 +442,23 @@ export async function setItemPhoto(itemId, file) {
 // at once, worked out by apply.js on top of the last copy from the server.
 
 // reason { code, text }: needed to take stock out by hand (025).
-// cost: what one unit of stock coming in cost (026), owner only. Sent only
-// when there is one, so stock still goes in on a server before 026.
-// cost: a kip amount, or { currency, amount, rate } (027).
+// cost: what one unit of stock coming in cost (026), owner only: a kip
+// amount, or { currency, amount, rate } (027).
 const costArg = (cost) => {
   const c = deliveryCost(cost);
   if (c && state.role != "owner") fail("err.noPerm");
   return c || {};
 };
-// The server's arguments for a delivery's cost: the currency ones only when
-// there is another currency, so a kip cost still works on a server with 026 only.
-const costParams = (a) =>
-  a.unit_cost == null
-    ? {}
-    : {
-        p_unit_cost: a.unit_cost,
-        ...(a.cost_currency ? { p_cost_currency: a.cost_currency, p_cost_orig: a.cost_orig, p_cost_rate: a.cost_rate } : {}),
-      };
+// The server's arguments for a delivery's cost, always all of them (null when
+// there is none), so the call always reaches the newest version (027).
+const costParams = (a) => ({
+  p_unit_cost: a.unit_cost ?? null,
+  p_cost_currency: a.cost_currency ?? null,
+  p_cost_orig: a.cost_orig ?? null,
+  p_cost_rate: a.cost_rate ?? null,
+});
+// The same for a reason (025): a call without one is refused where one is needed.
+const reasonParams = (a) => ({ p_reason: a.reason ?? null, p_reason_text: a.reason_text ?? null });
 export function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null) {
   const r = (delta < 0 && note == "manual") || reason ? checkReason("remove", reason) : null;
   return queued("adjust", {
@@ -550,17 +539,16 @@ const SEND = {
       p_till: a.till,
       p_till_no: a.till_no,
       p_offline: r.offline,
-      // Only when there is one: a sale without a customer still goes through on a server before 007.
-      ...(a.customer_id ? { p_customer: a.customer_id } : {}),
+      p_customer: a.customer_id ?? null,
     }),
-  // With a reason: the versions of 025. Without (stock coming in, or work
-  // queued by an older version of the app): the ones before.
+  // Every call below sends every argument of the newest version (025-027).
+  // The older versions are not callable by the app (028).
   void: (r, a) =>
     rpc("void_sale_by_client", {
       p_shop: r.shop,
       p_sale_client_id: a.sale_client_id,
       p_at: r.at,
-      ...(a.reason ? { p_reason: a.reason, p_reason_text: a.reason_text } : {}),
+      ...reasonParams(a),
     }),
   adjust: (r, a) =>
     rpc("adjust_stock", {
@@ -571,12 +559,8 @@ const SEND = {
       p_client_id: r.id,
       p_at: r.at,
       p_offline: r.offline,
-      // With a cost: the version of 026, which takes every argument.
-      ...(a.unit_cost != null
-        ? { p_reason: a.reason || null, p_reason_text: a.reason_text || null, ...costParams(a) }
-        : a.reason
-          ? { p_reason: a.reason, p_reason_text: a.reason_text }
-          : {}),
+      ...reasonParams(a),
+      ...costParams(a),
     }),
   box: (r, a) =>
     rpc("receive_pack", {
@@ -597,7 +581,7 @@ const SEND = {
       p_note: a.note,
       p_client_id: r.id,
       p_at: r.at,
-      ...(a.reason ? { p_reason: a.reason, p_reason_text: a.reason_text } : {}),
+      ...reasonParams(a),
     }),
 };
 const rpc = (fn, args) => must(sb.rpc(fn, args));
@@ -817,13 +801,12 @@ export async function importItems(list) {
 
 export const addOrder = (o) => write(sb.from("orders").insert({ ...o, shop_id: state.shop.id }));
 // expiry: the date on goods received by an inbound order (013_order_expiry.sql).
-// Sent only when there is one, so this works against a database without 013.
 // batch: the batch / production number on those goods (016), kept with the date.
+// cost: what one unit cost (026/027).
 export async function completeOrder(id, expiry = null, batch = "", cost = null) {
   const o = state.orders.find((x) => x.id == id),
     c = o?.type == "in" ? costArg(cost) : {};
-  // With a cost: complete_order of 026/027; without, as before.
-  const args = c.unit_cost != null ? { p_order: id, p_expiry: expiry || null, ...costParams(c) } : expiry ? { p_order: id, p_expiry: expiry } : { p_order: id };
+  const args = { p_order: id, p_expiry: expiry || null, ...costParams(c) };
   if (!(batch && o)) return write(sb.rpc("complete_order", args));
   await must(sb.rpc("complete_order", args));
   await write(sb.rpc("set_lot_batch", { p_item: o.item_id, p_expiry: expiry || null, p_batch: batch, p_add: true }));

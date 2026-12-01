@@ -96,7 +96,7 @@ export async function createShop(name) {
 export async function openShop(m) {
   state.shop = m.shops;
   state.role = m.role;
-  localStorage.lastShop = state.shop.id;
+  localStorage["rapidewms.lastShop." + state.user?.id] = state.shop.id;
   await reload();
 }
 

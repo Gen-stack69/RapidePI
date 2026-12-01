@@ -1550,10 +1550,10 @@ async function enter() {
   }
   if (!shops.length) return showCreateShop(enter);
   state.shopList = shops; // for "Switch shop" in Shop & backup
-  // This account's last shop on this device (two people can share a till);
-  // the device-wide one for a session from before that was kept per account.
-  const last = localStorage["rapidewms.lastShop." + state.user?.id] || localStorage.lastShop,
+  // This account's last shop on this device (two people can share a till).
+  const last = localStorage["rapidewms.lastShop." + state.user?.id],
     m = shops.find((x) => x.shops.id == last) || shops[0];
+  localStorage.removeItem("lastShop"); // the old device-wide key, no longer read
   await store.openShop(m);
   if (view == "rep") refreshRates();
 }

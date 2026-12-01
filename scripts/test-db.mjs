@@ -1,9 +1,11 @@
 // Runs the migrations in an in-memory Postgres (PGlite) with a minimal stand-in
 // for Supabase's auth schema, then checks security and stock rules.
 // Usage: npm run test:db
-import { freshDb } from "./lib/pgtest.mjs";
+import { freshDb, applyMigration } from "./lib/pgtest.mjs";
 
-const db = await freshDb();
+// Up to 027: most checks below call the older versions of the stock
+// functions directly. 028, which closes those to the app, runs at the end.
+const db = await freshDb({ before: "028" });
 
 const A = "00000000-0000-0000-0000-00000000000a",
   B = "00000000-0000-0000-0000-00000000000b";
@@ -1501,6 +1503,64 @@ await ok("an app updated with 026 (kip only) still works", async () => {
   const r = await one(R1, "select adjust_stock($1, 1::numeric, 'manual', null::date, 'fx-in-0014', null::timestamptz, false, null::text, null::text, 3000::numeric) q", [cItem]);
   eq(r.q > 0, true, "qty");
   eq(+(await lastIn(cItem)).unit_cost, 3000, "kip cost kept");
+});
+
+// ---------- 028: only the newest versions are callable ----------
+console.log("\nOld versions closed (028)");
+await applyMigration(db, "028_old_signatures.sql");
+const denied = (name, fn) =>
+  ok(name, async () => {
+    let msg = "";
+    try {
+      await fn();
+    } catch (e) {
+      msg = e.message;
+    }
+    if (!/permission denied/i.test(msg)) throw new Error("expected permission denied, got " + (msg || "success"));
+  });
+const OLD = [
+  ["adjust_stock 4 args (002)", "select adjust_stock($1, -1::numeric, 'manual', null::date)"],
+  ["adjust_stock 7 args (003)", "select adjust_stock($1, -1::numeric, 'manual', null::date, 'old-0001', null::timestamptz, false)"],
+  ["adjust_stock 9 args (025)", "select adjust_stock($1, -1::numeric, 'manual', null::date, 'old-0002', null::timestamptz, false, 'other'::text, 'x'::text)"],
+  ["write_off_expiry 6 args (003)", "select write_off_expiry($1, null::date, 1::numeric, 'expired', 'old-0003', null::timestamptz)"],
+];
+for (const [name, sql] of OLD) await denied(`${name} is refused`, () => as(R1, sql, [fxItem]));
+await denied("void_sale_by_client without a reason (003) is refused", () =>
+  as(B, "select void_sale_by_client($1, 'cust-sale-2', null::timestamptz)", [shopB]));
+await denied("void_sale(uuid) (002) is refused", () =>
+  as(B, "select void_sale(id) from sales where client_id = 'cust-sale-2'"));
+await denied("write_off_lot (002) is refused", () => as(R1, "select write_off_lot(id) from lots where item_id = $1 limit 1", [fxItem]));
+await denied("receive_pack 6 args (010) is refused", () =>
+  as(R1, "select receive_pack(id, 1::numeric, null::date, 'old-box-1', null::timestamptz, false) from packs where shop_id = $1 limit 1", [shopR]));
+await denied("complete_order 2 args (013) is refused", () =>
+  as(R1, "select complete_order(gen_random_uuid(), null::date)"));
+
+// What the app sends now (remote.js SEND): every argument, null when unused.
+const newAdjust = (user, id, delta, note, cid, reason = null) =>
+  one(
+    user,
+    "select adjust_stock($1, $2::numeric, $3::text, null::date, $4::text, null::timestamptz, false, $5::text, null::text, null::numeric, null::text, null::numeric, null::numeric) q",
+    [id, delta, note, cid, reason],
+  );
+await ok("stock in, no reason, no cost: newest adjust_stock", async () => {
+  const before = +(await one(R1, "select qty from items where id = $1", [fxItem])).qty;
+  eq(+(await newAdjust(R3, fxItem, 2, "scan", "new-0001")).q, before + 2, "qty");
+});
+await rejects("stock out by hand without a reason is still refused", () => newAdjust(R1, fxItem, -1, "manual", "new-0002"));
+await ok("stock out by hand with a reason", async () => {
+  const before = +(await one(R1, "select qty from items where id = $1", [fxItem])).qty;
+  eq(+(await newAdjust(R1, fxItem, -1, "manual", "new-0003", "damaged")).q, before - 1, "qty");
+});
+await ok("set_stock (count) still works through the old version inside", async () =>
+  eq(+(await one(R1, "select set_stock($1, 5) q", [fxItem])).q, 5, "qty"));
+await ok("an order completes with every argument null", async () => {
+  const o = (await one(R1, "insert into orders (shop_id, item_id, type, qty) values ($1, $2, 'in', 3) returning id", [shopR, fxItem])).id;
+  await as(R1, "select complete_order($1, null::date, null::numeric, null::text, null::numeric, null::numeric)", [o]);
+  eq((await one(R1, "select status from orders where id = $1", [o])).status, "done", "done");
+});
+await ok("a void with a reason: newest void_sale_by_client", async () => {
+  await as(B, "select void_sale_by_client($1, 'cust-sale-2', null::timestamptz, 'other', 'test 028')", [shopB]);
+  eq((await one(B, "select status from sales where client_id = 'cust-sale-2'")).status, "void", "void");
 });
 
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
