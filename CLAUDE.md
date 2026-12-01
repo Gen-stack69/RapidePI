@@ -71,14 +71,15 @@ Till and stock app for small shops in Laos: products, stock, barcode scanning, s
 - `src/views/*.js`: one file per screen
 - `src/data/`: `store.js` picks `remote.js` (Supabase) or `local.js` (demo); both enforce the same rules
 - `src/i18n/en.js`, `lo.js`: all interface text
-- `supabase/migrations/`: numbered SQL files; add a new file, never edit an applied one
+- `supabase/migrations/`: numbered SQL files (001 to 027 so far); add a new file, never edit an applied one. When a function gains arguments, add a new version beside the old one so phones still on the older app keep working
 - `scripts/`: tests, i18n check, backups
 
 ### Deploys (Cloudflare builds from GitHub on every push to `master`)
 - `wrangler.jsonc`: main app, rapidepi.rapidewms.workers.dev
 - `wrangler.cashier.jsonc`: cashier site (same build, `VITE_APP_MODE=cashier`)
 - `wrangler.landing.jsonc`: landing page (`npm run build:landing`)
-- `.github/workflows/pages.yml`: runs the tests and publishes the demo to GitHub Pages
+- `.github/workflows/pages.yml`: runs the tests and publishes the demo to GitHub Pages. If it fails with "No artifacts named github-pages", re-run it (`gh run rerun <id>`)
+- Each pushed branch gets preview links: `https://<branch>.rapidepi.pages.dev` and `https://<branch>-cashier.rapidewms.workers.dev`. They use the REAL production database
 
 ### Rules
 - This repo is PUBLIC. Never commit `.env`, keys, passwords or backups (`*.ndjson.gz`)
@@ -87,3 +88,17 @@ Till and stock app for small shops in Laos: products, stock, barcode scanning, s
 - Buttons use `data-act="name"`, inputs `data-input="name"`; no inline `onclick`
 - Stock changes only through the stock functions (`adjust`, `saveItem`, `completeOrder` / the SQL functions), never by editing `qty` directly
 - Errors carry an i18n key, not a sentence: `fail("err.key", {...})`, shown with `errText(e)`
+- Source files use CRLF line endings; keep them. `sed -i` can turn them into LF
+- Money is kept in kip (LAK). A cost in baht, dollars or yuan is converted at the shop's BCEL sell rate (`settings.rates.bcel`), falling back to the internet rate
+- Run `npm test` and `npm run build` before calling work done; check screen changes in the demo (`npx vite --mode demo`) at PC and phone size, in English and Lao
+
+## Working with the owner
+
+- Explain in plain words; the owner is not a programmer
+- Push, merge and open PRs only when the owner asks, each time. Work on a branch, never straight on `master`
+- Supabase migrations: paste the SQL into the SQL Editor; the owner clicks Run. Then check it worked, read-only
+- The owner types passwords, signs in and handles payment screens. Never type keys, tokens or passwords
+- Only the anon key goes in `.env`, never the service_role key
+- Ask before deleting anything for good
+- Warn that preview links change real shop data
+- Customers (QA #9) are on hold until the owner says otherwise
