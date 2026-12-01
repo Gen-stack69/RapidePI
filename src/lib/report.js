@@ -58,6 +58,29 @@ const totalRow = (n, label, sums) => {
   return r;
 };
 const byName = (a, b) => String(a.name || "").localeCompare(String(b.name || ""));
+
+// ---------- orders (029) ----------
+/** An order's number, for the screen and the printed form: ORD-20261201-3F2A. */
+export const orderNo = (o) => {
+  const d = asDate(o.created_at);
+  return `ORD-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${String(o.id).slice(0, 4).toUpperCase()}`;
+};
+export const linesOf = (s, o) => (s.orderLines || []).filter((l) => l.order_id == o.id);
+/** What is still to come of a line; never below zero (more may come than ordered). */
+export const toCome = (l) => Math.max(+l.qty - +l.received, 0);
+/** Waiting, Partly received (or sent), Done or Closed. */
+export const orderStatus = (s, o) =>
+  t(
+    o.status == "done"
+      ? "xw.done"
+      : o.status == "closed"
+        ? "xw.closed"
+        : linesOf(s, o).some((l) => +l.received > 0)
+          ? o.type == "in"
+            ? "xw.partIn"
+            : "xw.partOut"
+          : "xw.pending",
+  );
 const number = (rows) => rows.map((r, i) => [i + 1, ...r]);
 
 /** "13 × Carton (12) + 7": stock counted in the product's biggest pack. */
@@ -290,9 +313,22 @@ const BUILD = {
     };
   },
 
+  // One row per product line (029), with what came and what is still to come.
   Orders(s) {
     const byId = new Map(s.items.map((i) => [i.id, i])),
-      cols = [col("no", "c"), col("date", "c"), col("sku"), col("name"), col("qty", "n"), col("unit", "c"), col("party"), col("status")];
+      cols = [
+        col("no", "c"),
+        col("date", "c"),
+        col("order", "c"),
+        col("sku"),
+        col("name"),
+        col("ordered", "n"),
+        col("received", "n"),
+        col("toCome", "n"),
+        col("unit", "c"),
+        col("party"),
+        col("status"),
+      ];
     const n = cols.length,
       sorted = [...s.orders].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
     const groups = [
@@ -300,21 +336,24 @@ const BUILD = {
       ["out", t("rp.outbound")],
     ]
       .map(([type, title]) => {
-        const list = sorted.filter((o) => (o.type == "in") == (type == "in")),
+        const lines = sorted
+            .filter((o) => (o.type == "in") == (type == "in"))
+            .flatMap((o) => linesOf(s, o).map((l) => [o, l])),
           rows = number(
-            list.map((o) => {
-              const i = byId.get(o.item_id);
-              return [dmy(o.created_at), i?.sku || "", i?.name || "", +o.qty, i?.unit || "", o.party || "", t(o.status == "done" ? "xw.done" : "xw.pending")];
+            lines.map(([o, l]) => {
+              const i = byId.get(l.item_id);
+              return [dmy(o.created_at), orderNo(o), i?.sku || "", i?.name || "", +l.qty, +l.received, toCome(l), i?.unit || "", o.party || "", orderStatus(s, o)];
             }),
           );
+        const one = oneUnit(lines.map(([, l]) => byId.get(l.item_id)?.unit));
         return {
           title,
           rows,
-          total: totalRow(n, t("rp.total"), { 4: oneUnit(list.map((o) => byId.get(o.item_id)?.unit)) ? sum(rows, 4) : null }),
+          total: totalRow(n, t("rp.total"), one ? { 5: sum(rows, 5), 6: sum(rows, 6), 7: sum(rows, 7) } : {}),
         };
       })
       .filter((g) => g.rows.length);
-    const waiting = (type) => s.orders.filter((o) => (o.type == "in") == (type == "in") && o.status != "done").length;
+    const waiting = (type) => s.orders.filter((o) => (o.type == "in") == (type == "in") && o.status == "pending").length;
     return {
       tables: [{ cols, groups, grand: null }],
       summary: [
@@ -396,6 +435,51 @@ export function report(s, k, now = new Date()) {
     period: "",
     ...r,
     sign: SIGN[k].map((x) => t("rp.sign." + x)),
+  };
+}
+
+/** One order as a signed form, to print or send to the supplier (029). The
+ * cost columns show only when a line has a cost agreed when ordering. */
+export function orderReport(s, o, now = new Date()) {
+  const byId = new Map(s.items.map((i) => [i.id, i])),
+    lines = linesOf(s, o),
+    costed = lines.some((l) => l.unit_cost != null),
+    inb = o.type == "in",
+    cols = [
+      col("no", "c"),
+      col("sku"),
+      col("name"),
+      col("unit", "c"),
+      col("ordered", "n"),
+      col("received", "n"),
+      col("toCome", "n"),
+      ...(costed ? [col("cost", "m"), col("lineTotal", "m")] : []),
+    ];
+  const rows = number(
+    lines.map((l) => {
+      const i = byId.get(l.item_id),
+        c = l.unit_cost == null ? "" : +l.unit_cost;
+      return [i?.sku || "", i?.name || t("ord.deletedItem"), i?.unit || "", +l.qty, +l.received, toCome(l), ...(costed ? [c, c === "" ? "" : c * +l.qty] : [])];
+    }),
+  );
+  const sums = oneUnit(lines.map((l) => byId.get(l.item_id)?.unit)) ? { 4: sum(rows, 4), 5: sum(rows, 5), 6: sum(rows, 6) } : {};
+  if (costed) sums[8] = sum(rows, 8);
+  return {
+    key: "Order",
+    shop: s.shop?.name || "",
+    title: t(inb ? "rp.title.orderIn" : "rp.title.orderOut"),
+    date: dmy(now),
+    no: orderNo(o),
+    by: s.user?.email || "",
+    period: "",
+    tables: [{ cols, groups: [{ title: "", rows, total: totalRow(cols.length, t("rp.total"), sums) }], grand: null }],
+    summary: [
+      [t(inb ? "rp.s.supplier" : "rp.s.customer"), o.party || "—", "s"],
+      [t("rp.s.ordered"), dmy(o.created_at), "s"],
+      [t("rp.c.status"), orderStatus(s, o), "s"],
+      ...(o.completed_at ? [[t(o.status == "closed" ? "rp.s.closedOn" : "rp.s.doneOn"), dmy(o.completed_at), "s"]] : []),
+    ],
+    sign: (inb ? ["prepared", "supplier", "whHead"] : ["prepared", "customer", "whHead"]).map((x) => t("rp.sign." + x)),
   };
 }
 

@@ -7,6 +7,7 @@
 const LISTS = {
   items: "items",
   orders: "orders",
+  orderLines: "order_lines",
   movements: "movements",
   sales: "sales",
   saleLines: "sale_lines",
@@ -22,6 +23,7 @@ const oldest = (a, b) => -newest(a, b);
 const SORT = {
   items: (a, b) => String(a.sku).localeCompare(String(b.sku)),
   orders: newest,
+  orderLines: oldest,
   movements: newest,
   sales: newest,
   saleLines: newest,

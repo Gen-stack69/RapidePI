@@ -8,7 +8,8 @@ export const state = {
   packs: [], // bigger units of a product: { id, item_id, name, size (null: not counted yet), barcode, price, sized_at }
   packReceipts: [], // boxes received: { pack_id, item_id, boxes, size (null: waiting to be counted), expiry, created_at }
   customers: [], // { id, name, phone, note, created_at }
-  orders: [],
+  orders: [], // headers: { id, type, party, status (pending | done | closed), auto, created_at, completed_at }
+  orderLines: [], // { id, order_id, item_id, qty, received, unit_cost, cost_currency, cost_orig, cost_rate } (029)
   movements: [], // last 30 days
   lots: [], // units per expiry date, all of them
   ulots: [], // no-date batches: a delivery with a batch no. but no date (019)

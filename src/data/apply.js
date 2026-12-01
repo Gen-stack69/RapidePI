@@ -182,23 +182,18 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
   return q;
 }
 
+// auto_reorder() (029): a low product becomes a line of the shop's one open
+// auto order, unless it is already on an open inbound order.
 function autoReorder(db, it) {
-  if (
-    db.settings[it.shop_id]?.auto_reorder &&
-    +it.qty < +it.min_qty &&
-    !db.orders.some((o) => o.item_id == it.id && o.type == "in" && o.status == "pending")
-  )
-    db.orders.push({
-      id: uid(),
-      shop_id: it.shop_id,
-      item_id: it.id,
-      type: "in",
-      qty: it.min_qty * 2 - it.qty,
-      party: "Auto-reorder",
-      status: "pending",
-      auto: true,
-      created_at: new Date().toISOString(),
-    });
+  if (!db.settings[it.shop_id]?.auto_reorder || !(+it.qty < +it.min_qty)) return;
+  const open = (o) => o.shop_id == it.shop_id && o.type == "in" && o.status == "pending",
+    lines = (db.order_lines ||= []);
+  if (lines.some((l) => l.item_id == it.id && +l.received < +l.qty && db.orders.some((o) => o.id == l.order_id && open(o))))
+    return;
+  const now = new Date().toISOString();
+  let o = db.orders.find((x) => open(x) && x.auto && !x.item_id);
+  if (!o) db.orders.push((o = { id: uid(), shop_id: it.shop_id, type: "in", party: "Auto-reorder", status: "pending", auto: true, created_at: now }));
+  lines.push({ id: uid(), shop_id: it.shop_id, order_id: o.id, item_id: it.id, qty: it.min_qty * 2 - it.qty, received: 0, created_at: now });
 }
 
 /** create_sale(). lines: [{ item_id, qty, price?, pack_id?, expiry? }]; a line's
@@ -593,3 +588,70 @@ export const saleNo = (s) =>
     : s.receipt_no != null
       ? String(s.receipt_no)
       : "…";
+
+// ---------- orders (029: create_order, receive_order_line, close_order) ----------
+
+/** A new order. a: { id, type, party, lines: [{ id, item_id, qty, unit_cost,
+ * cost_currency, cost_orig, cost_rate }] }, the cost already checked and in
+ * kip (fields.js deliveryCost). The ids come from the device, as on the server. */
+export function createOrder(db, ctx, a) {
+  if (db.orders.some((o) => o.id == a.id)) return; // sent twice
+  const type = a.type == "out" ? "out" : "in",
+    now = at(ctx);
+  if (!a.lines?.length) fail("err.orderEmpty");
+  const rows = a.lines.map((l) => {
+    if (!db.items.some((i) => i.id == l.item_id && i.shop_id == ctx.shopId)) fail("err.itemNotFound");
+    if (!(+l.qty > 0 && +l.qty < 1e12)) fail("err.qtyPositive");
+    const c = type == "in" && l.unit_cost != null;
+    return {
+      id: l.id || uid(),
+      shop_id: ctx.shopId,
+      order_id: a.id,
+      item_id: l.item_id,
+      qty: +l.qty,
+      received: 0,
+      unit_cost: c ? +l.unit_cost : null,
+      cost_currency: c ? l.cost_currency || null : null,
+      cost_orig: c && l.cost_currency ? +l.cost_orig : null,
+      cost_rate: c && l.cost_currency ? +l.cost_rate : null,
+      created_at: now,
+    };
+  });
+  db.orders.push({ id: a.id, shop_id: ctx.shopId, type, party: String(a.party || "").trim().slice(0, 200), status: "pending", auto: false, created_at: now });
+  (db.order_lines ||= []).push(...rows);
+}
+
+/** Receives (inbound) or ships (outbound) qty of one line. a: { line_id, qty,
+ * expiry, batch }; ctx.unitCost etc.: the cost (inbound). ctx.short: done
+ * offline, so never refused: the goods already came or went. */
+export function receiveLine(db, ctx, a) {
+  const l = (db.order_lines || []).find((x) => x.id == a.line_id) || fail("err.orderNotFound"),
+    o = db.orders.find((x) => x.id == l.order_id) || fail("err.orderNotFound");
+  if (!ctx.short && o.status == "closed") fail("err.orderClosed");
+  if (!ctx.short && o.status != "pending") fail("err.orderDone");
+  const q = +a.qty;
+  if (!(q > 0 && q < 1e12)) fail("err.qtyPositive");
+  const inb = o.type == "in";
+  stockMove(
+    db,
+    inb ? ctx : { ...ctx, unitCost: null, costCurrency: null, costOrig: null, costRate: null },
+    l.item_id,
+    inb ? q : -q,
+    "order",
+    inb ? a.expiry || null : null,
+  );
+  if (inb && String(a.batch ?? "").trim()) setBatch(db, l.item_id, a.expiry || null, a.batch);
+  l.received = +l.received + q;
+  if (o.status == "pending" && db.order_lines.every((x) => x.order_id != o.id || +x.received >= +x.qty)) {
+    o.status = "done";
+    o.completed_at = at(ctx);
+  }
+}
+
+/** Ends an order early; already closed or done: nothing to do. */
+export function closeOrder(db, ctx, id) {
+  const o = db.orders.find((x) => x.id == id) || fail("err.orderNotFound");
+  if (o.status != "pending") return;
+  o.status = "closed";
+  o.completed_at = at(ctx);
+}

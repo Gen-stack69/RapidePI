@@ -19,7 +19,7 @@ A demo-mode build (no server; data stays in each visitor's browser) is also publ
 ## First-time setup
 
 1. Create a free project at https://supabase.com (region: Singapore is closest to Laos).
-2. In the Supabase dashboard open **SQL Editor**, paste the whole of `supabase/migrations/001_schema.sql` and run it, then do the same with `002_pos.sql` (the till, expiry dates and product kinds) and `003_offline.sql` (selling with no internet), and so on up to the highest number (today `024_advisor_lints.sql`). Run each file once, in order; a project that already has some only needs the ones after. Never edit a file that has already been run: put a change in a new numbered file.
+2. In the Supabase dashboard open **SQL Editor**, paste the whole of `supabase/migrations/001_schema.sql` and run it, then do the same with `002_pos.sql` (the till, expiry dates and product kinds) and `003_offline.sql` (selling with no internet), and so on up to the highest number (today `029_order_lines.sql`). Run each file once, in order; a project that already has some only needs the ones after. Never edit a file that has already been run: put a change in a new numbered file.
 3. **Project Settings → API**: copy the Project URL and the `anon` public key.
 4. Copy `.env.example` to `.env` and paste both values in.
 5. `npm install`, then `npm run dev` and open http://localhost:5173.
@@ -46,7 +46,7 @@ Optional: **Authentication → Providers → Email** lets you turn "Confirm emai
 
 ## How it fits together
 
-- `supabase/migrations/` holds the database. Row-level security keeps every shop's data separate. Stock only changes through `adjust_stock` / `set_stock` / `complete_order` / `create_sale` / `void_sale` / `write_off_lot`, so every change is logged and stock can't go negative. A sale is one transaction with a client-made id, so pressing Charge twice never sells twice.
+- `supabase/migrations/` holds the database. Row-level security keeps every shop's data separate. Stock only changes through `adjust_stock` / `set_stock` / `receive_order_line` / `create_sale` / `void_sale` / `write_off_lot`, so every change is logged and stock can't go negative. A sale is one transaction with a client-made id, so pressing Charge twice never sells twice.
 - Members are **Owner**, **Manager** (`staff` in the database) or **Cashier**. The database decides what each may do; the cashier site only shows less.
 - Dated stock lives in `lots` (product + expiry date + qty, and a batch / production number). A delivery with no date but a batch number is its own lot too. Selling takes the soonest in-date lot first, then undated stock, and expired stock last; a void puts units back into the exact lots they came from.
 - `src/data/store.js` picks the backend: `remote.js` (Supabase, with realtime refresh between devices) when `.env` has keys, otherwise `local.js` (in-browser demo). Offline work: `queue.js` (what waits to be sent), `cache.js` (IndexedDB: the shop copy and the queue) and `apply.js` (the stock and sale rules, shared by the demo and the offline copy). `delta.js` downloads only what changed since the last sync, not the whole shop. See `PROJECT.md` for the full overview.
@@ -86,7 +86,11 @@ piece carries an id from the device, so sending twice changes nothing.
   Online sales are still refused below zero.
 - **Anything else the server refuses** (the plan ran out, the product was
   deleted) goes to the Check list with Retry and Discard, never silently lost.
-- **Still online only:** adding or editing products, orders, settings, import.
+- **Orders work offline too** (029): an order made, received or closed with no
+  internet is kept on the device, shows as "waiting", and is sent when the
+  internet is back. A delivery recorded offline is never refused: the goods
+  already came (or went).
+- **Still online only:** adding or editing products, deleting an order, settings, import.
 - **Keep it installed:** iPhone Safari may clear a website's data after a week
   unused, which would lose unsent work; an installed app is kept. Let a device
   send everything before clearing the browser or swapping phones.
