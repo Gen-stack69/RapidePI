@@ -13,7 +13,9 @@ export const migrationFiles = () =>
 
 // PGlite is real Postgres compiled to WebAssembly, so constraints, row-level
 // security and plpgsql all behave; only Supabase's own auth service is absent.
-export async function freshDb() {
+// before: stop at the first migration whose file name sorts at or after it
+// (e.g. "028"), for checks that call functions a later migration closes.
+export async function freshDb({ before = null } = {}) {
   const db = new PGlite();
   await db.exec(`
     create role anon nologin; create role authenticated nologin;
@@ -24,6 +26,11 @@ export async function freshDb() {
     grant usage on schema auth, public to anon, authenticated;
     grant execute on function auth.uid() to anon, authenticated;
   `);
-  for (const f of migrationFiles()) await db.exec(readFileSync(new URL(f, migrationsDir), "utf8"));
+  for (const f of migrationFiles()) {
+    if (before && f >= before) break;
+    await applyMigration(db, f);
+  }
   return db;
 }
+
+export const applyMigration = (db, f) => db.exec(readFileSync(new URL(f, migrationsDir), "utf8"));
