@@ -1428,5 +1428,80 @@ await ok("an inbound order received at a cost averages the same way", async () =
   eq(await costOf(it), 2500, "the old call: cost unchanged");
 });
 
+// ---------- 027: a delivery's cost in baht, dollars or yuan ----------
+console.log("\nDelivery cost in another currency (027)");
+const fxItem = (await one(R1, "insert into items (shop_id, sku, name, cost) values ($1, 'FX-1', 'Thai snack', 2000) returning id", [shopR])).id;
+await as(R1, "select adjust_stock($1, 10::numeric, 'manual', null::date, 'fx-in-0001', null::timestamptz, false, null::text)", [fxItem]);
+const recvFx = (user, id, delta, cur, orig, rate, cid, kip = null) =>
+  one(
+    user,
+    "select adjust_stock($1, $2::numeric, 'manual', null::date, $3::text, null::timestamptz, false, null::text, null::text, $4::numeric, $5::text, $6::numeric, $7::numeric) q",
+    [id, delta, cid, kip, cur, orig, rate],
+  );
+const itemRow = (id) => one(R1, "select cost, cost_orig, cost_currency from items where id = $1", [id]);
+const lastIn = (id) => one(R1, "select unit_cost, cost_currency, cost_orig, cost_rate from movements where item_id = $1 and type = 'in' order by created_at desc, id desc limit 1", [id]);
+await ok("10 at ₭2,000 + 10 at ฿4 × 750: the cost is ₭2,500, kept in baht", async () => {
+  eq((await recvFx(R1, fxItem, 10, "THB", 4, 750, "fx-in-0002")).q, 20, "qty");
+  const r = await itemRow(fxItem);
+  eq(+r.cost + " " + r.cost_currency + " " + +r.cost_orig, "2500 THB 3.33", "product: ₭2,500 = ฿3.33 at 750");
+  const m = await lastIn(fxItem);
+  eq([+m.unit_cost, m.cost_currency, +m.cost_orig, +m.cost_rate].join(), "3000,THB,4,750", "movement");
+});
+await ok("received in baht again: the baht cost is averaged too", async () => {
+  await recvFx(R1, fxItem, 20, "THB", 5, 700, "fx-in-0003"); // 20 @ ฿3.33/₭2,500 + 20 @ ฿5/₭3,500
+  const r = await itemRow(fxItem);
+  eq(+r.cost + " " + r.cost_currency + " " + +r.cost_orig, "3000 THB 4.17", "kip and baht averaged");
+});
+await ok("the server works out the kip, not the device", async () => {
+  await recvFx(R1, fxItem, 1, "THB", 10, 700, "fx-in-0004", 1);
+  eq(+(await lastIn(fxItem)).unit_cost, 7000, "10 x 700, the kip sent ignored");
+});
+await ok("a delivery in kip on a baht product: kip, as in 026", async () => {
+  const id = (await one(R1, "insert into items (shop_id, sku, name, cost, cost_orig, cost_currency) values ($1, 'FX-2', 'Noodles', 1500, 2, 'THB') returning id", [shopR])).id;
+  await as(R1, "select adjust_stock($1, 10::numeric, 'manual', null::date, 'fx-in-0005', null::timestamptz, false, null::text)", [id]);
+  await one(R1, "select adjust_stock($1, 10::numeric, 'manual', null::date, 'fx-in-0006', null::timestamptz, false, null::text, null::text, 2500::numeric) q", [id]);
+  const r = await itemRow(id);
+  eq(+r.cost + " " + r.cost_currency + " " + r.cost_orig, "2000 LAK null", "kip");
+  eq((await lastIn(id)).cost_currency, null, "no currency on a kip delivery");
+});
+await ok("a kip product receiving in dollars switches to dollars", async () => {
+  const id = (await one(R1, "insert into items (shop_id, sku, name, cost) values ($1, 'FX-3', 'Charger', 20000) returning id", [shopR])).id;
+  await as(R1, "select adjust_stock($1, 2::numeric, 'manual', null::date, 'fx-in-0007', null::timestamptz, false, null::text)", [id]);
+  await recvFx(R1, id, 2, "USD", 1, 22690, "fx-in-0008"); // (2 x 20,000 + 2 x 22,690) / 4
+  const r = await itemRow(id);
+  eq(+r.cost + " " + r.cost_currency + " " + +r.cost_orig, "21345 USD 0.94", "dollars");
+});
+await ok("nothing on hand: the delivery's own amount", async () => {
+  const id = (await one(R1, "insert into items (shop_id, sku, name) values ($1, 'FX-4', 'Tea') returning id", [shopR])).id;
+  await recvFx(R1, id, 5, "CNY", 3, 3414, "fx-in-0009");
+  const r = await itemRow(id);
+  eq(+r.cost + " " + r.cost_currency + " " + +r.cost_orig, "10242 CNY 3", "yuan");
+});
+await rejects("a rate of zero is refused", () => recvFx(R1, fxItem, 1, "THB", 4, 0, "fx-in-0010"));
+await rejects("an unknown currency is refused", () => recvFx(R1, fxItem, 1, "EUR", 4, 800, "fx-in-0011"));
+await rejects("staff cannot receive at a cost in baht either", () => recvFx(R3, fxItem, 1, "THB", 4, 750, "fx-in-0012"));
+await ok("the same record sent twice moves the cost once", async () => {
+  const before = await itemRow(fxItem);
+  await recvFx(R1, fxItem, 1, "THB", 10, 700, "fx-in-0004");
+  const r = await itemRow(fxItem);
+  eq(+r.cost, +before.cost, "unchanged");
+});
+await ok("boxes and orders in baht", async () => {
+  const id = (await one(R1, "insert into items (shop_id, sku, name, cost) values ($1, 'FX-5', 'Fish sauce', 1000) returning id", [shopR])).id;
+  const pk = (await one(R1, "insert into packs (shop_id, item_id, name, size, barcode) values ($1, $2, 'Carton', 12, 'FX5-CTN') returning id", [shopR, id])).id;
+  await as(R1, "select adjust_stock($1, 12::numeric, 'manual', null::date, 'fx-in-0013', null::timestamptz, false, null::text)", [id]);
+  await as(R1, "select receive_pack($1, 1::numeric, null::date, 'fx-box-0001', null::timestamptz, false, null::numeric, 'THB', 4::numeric, 750::numeric)", [pk]);
+  eq(+(await itemRow(id)).cost, 2000, "carton: (12 x 1,000 + 12 x 3,000) / 24");
+  const o = (await one(R1, "insert into orders (shop_id, item_id, type, qty) values ($1, $2, 'in', 24) returning id", [shopR, id])).id;
+  await as(R1, "select complete_order($1, null::date, null::numeric, 'THB', 8::numeric, 750::numeric)", [o]);
+  const r = await itemRow(id);
+  eq(+r.cost + " " + r.cost_currency, "4000 THB", "order: (24 x 2,000 + 24 x 6,000) / 48");
+});
+await ok("an app updated with 026 (kip only) still works", async () => {
+  const r = await one(R1, "select adjust_stock($1, 1::numeric, 'manual', null::date, 'fx-in-0014', null::timestamptz, false, null::text, null::text, 3000::numeric) q", [cItem]);
+  eq(r.q > 0, true, "qty");
+  eq(+(await lastIn(cItem)).unit_cost, 3000, "kip cost kept");
+});
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

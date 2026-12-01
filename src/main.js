@@ -38,7 +38,7 @@ import admin, { load as loadAdmin, toggleHistory } from "./views/admin.js";
 import { planName } from "./views/sys.js";
 import { tillQr, qrSvg } from "./lib/payqr.js";
 import { status, SOON_DAYS, setSoonDays, daysLeft } from "./lib/expiry.js";
-import { CUR, SIGN, kipPer } from "./lib/rates.js";
+import { CUR, SIGN, kipPer, rateInfo } from "./lib/rates.js";
 import { registerSW } from "virtual:pwa-register";
 import { showTheme, switchTheme } from "./lib/theme.js";
 
@@ -455,6 +455,7 @@ function itemFields(id, i, check) {
       type: "select",
       value: i.cost_currency || "LAK",
       options: CUR.map((c) => [c, c == "LAK" ? "₭ LAK" : `${SIGN[c]} ${c}`]),
+      hint: ratesLine(),
     },
     { k: "cost", label: t("f.costIn"), type: "number", value: i.cost_currency && i.cost_currency != "LAK" ? +i.cost_orig : +i.cost },
     { k: "price", label: t("f.price"), type: "number", value: +i.price || 0 },
@@ -663,13 +664,75 @@ async function countPack(packId) {
 // Stock coming in: what one unit of this delivery cost (#6, 026). The owner
 // only (costs are the owner's); filled in with today's cost, so leaving it
 // changes nothing. A different cost makes the product's cost the average.
+// In baht, dollars or yuan too (027): the currency the product's cost is kept
+// in comes first, at the shop's rate, which can be changed for
+// this delivery.
+const itCur = (it) => (["THB", "USD", "CNY"].includes(it.cost_currency) ? it.cost_currency : "LAK");
+const costIn = (it, cur) => (cur == itCur(it) && cur != "LAK" ? +it.cost_orig : Math.round((+it.cost / kipPer(cur)) * 100) / 100) || "";
 const costField = (it) =>
-  isOwner() ? [{ k: "cost", label: t("f.recvCost"), type: "number", value: +it.cost || "", hint: t("f.recvCostHint") }] : [];
-/** "The cost becomes ₭2,500" while typing, when the delivery's cost differs. */
-function newCost(it, qty, cost) {
-  const now = state.items.find((x) => x.id == it.id) || it;
-  if (cost == null || String(cost).trim() == "" || !(+qty > 0) || !(+cost >= 0) || +cost == +now.cost) return "";
-  return t("f.newCost", { c: fmt(avgCost(now.qty, now.cost, +qty, +cost)) });
+  isOwner()
+    ? [
+        {
+          k: "cost_cur",
+          label: t("f.recvCur"),
+          type: "select",
+          value: itCur(it),
+          options: CUR.map((c) => [c, c == "LAK" ? "₭ LAK" : `${SIGN[c]} ${c}`]),
+        },
+        { k: "cost", label: t("f.recvCost"), type: "number", value: itCur(it) == "LAK" ? +it.cost || "" : costIn(it, itCur(it)), hint: t("f.recvCostHint") },
+        { k: "cost_rate", label: t("f.recvRate"), type: "number", value: kipPer(itCur(it)), hint: rateHint(itCur(it)) || " " },
+      ]
+    : [];
+/** "฿1 = ₭678.40 · $1 = ₭22,690 · ¥1 = ₭3,414 (exchange rate of 27/11/2026)". */
+function ratesLine() {
+  const at = rateInfo("THB").source == "bcel" ? rateInfo("THB").at : null;
+  return (
+    ["THB", "USD", "CNY"].map((c) => `${SIGN[c]}1 = ₭${num(rateInfo(c).rate)}`).join(" · ") +
+    " (" +
+    (rateInfo("THB").source == "bcel" ? t("f.rateBcel", { d: at ? dateText(at) : "—" }) : t("f.rateNet")) +
+    ")"
+  );
+}
+/** "exchange rate of 27/11/2026", or "today's internet rate". */
+function rateHint(cur) {
+  if (cur == "LAK") return "";
+  const r = rateInfo(cur);
+  return r.source == "bcel" ? t("f.rateBcel", { d: r.at ? dateText(r.at) : "—" }) : t("f.rateNet");
+}
+/** The delivery's cost from the form: { currency, amount, rate }. */
+const costOf = (f) => (f.cost_cur && f.cost_cur != "LAK" ? { currency: f.cost_cur, amount: f.cost, rate: f.cost_rate } : f.cost);
+/** While typing: the currency picked fills in its rate and the product's cost
+ * in it; "฿4 × 678.40 = ₭2,714. The product's cost will become ₭2,357." */
+function newCost(it, qty, fm) {
+  const el = fm.elements,
+    cur = el.cost_cur?.value || "LAK",
+    rl = fm.querySelector("[data-field=cost_rate]");
+  if (!el.cost) return "";
+  if (fm.dataset.cur != cur) {
+    if (fm.dataset.cur) {
+      el.cost_rate.value = cur == "LAK" ? 1 : kipPer(cur);
+      el.cost.value = costIn(it, cur);
+      const hint = rl?.querySelector("small");
+      if (hint) hint.textContent = rateHint(cur);
+    }
+    fm.dataset.cur = cur;
+  }
+  if (rl) rl.hidden = cur == "LAK";
+  const now = state.items.find((x) => x.id == it.id) || it,
+    a = el.cost.value,
+    rate = cur == "LAK" ? 1 : +el.cost_rate.value;
+  if (String(a).trim() == "" || !(+a >= 0) || !(rate > 0) || !(+qty > 0)) return "";
+  const kip = Math.round(+a * rate * 100) / 100,
+    each = cur == "LAK" ? "" : t("f.inKip", { a: `${SIGN[cur]}${num(+a)}`, r: num(rate), k: fmt(kip) }) + " ";
+  if (kip == +now.cost && cur == itCur(now)) return each;
+  return each + t("f.newCost", { c: fmt(avgCost(now.qty, now.cost, +qty, kip)) });
+}
+
+/** The scanner's rate box: only for a cost in another currency. */
+function scanCur() {
+  const c = $("#scur")?.value || "LAK",
+    l = $("#sratel");
+  if (l) l.hidden = c == "LAK" || $("#mode")?.value != "in";
 }
 
 // Import wizard: the file -> what it holds -> which column is which -> check -> import.
@@ -854,12 +917,12 @@ const A = {
           if (dir < 0 && q > now) return t("err.removeTooMany", { n: num(now) });
           const why = dir < 0 ? reasonOf(f) : null;
           if (why?.why) return why.why;
-          await store.adjust(it.id, dir * q, "manual", (dated && f.expiry) || null, why, dated ? f.cost : null);
+          await store.adjust(it.id, dir * q, "manual", (dated && f.expiry) || null, why, dated ? costOf(f) : null);
           const batch = (dated && f.batch?.trim()) || "";
           if (batch) await store.setLotBatch(it.id, f.expiry || null, batch);
           return "";
         },
-        dated ? (fm) => newCost(it, fm.elements.q?.value, fm.elements.cost?.value) : null,
+        dated ? (fm) => newCost(it, fm.elements.q?.value, fm) : null,
       );
     if (!f) return;
     toast(t("msg.adjusted", { sku: it.sku, sign: dir > 0 ? "+" : "−", q: +f.q }));
@@ -894,8 +957,8 @@ const A = {
         ],
         t("ord.complete"),
         "",
-        async (f) => (await store.completeOrder(el.dataset.id, f.expiry || null, f.batch?.trim() || "", f.cost), ""),
-        (fm) => newCost(it, o.qty, fm.elements.cost?.value),
+        async (f) => (await store.completeOrder(el.dataset.id, f.expiry || null, f.batch?.trim() || "", costOf(f)), ""),
+        (fm) => newCost(it, o.qty, fm),
       );
       if (!f) return;
     } else await store.completeOrder(el.dataset.id, null, "");
@@ -1196,6 +1259,18 @@ const A = {
   export: (el) => exportSet(state, el.dataset.set, el.dataset.fmt),
   zip: () => exportZip(state),
   rates: () => refreshRates(),
+  async saveRates() {
+    if (!needWrite()) return;
+    const bcel = { at: $("#rate_at")?.value || null };
+    for (const c of ["THB", "USD", "CNY"]) {
+      const v = $("#rate_" + c)?.value.trim();
+      if (!v) continue;
+      if (!(+v > 0 && +v < 1e9)) return toast(t("err.rateBad"), true);
+      bcel[c] = +v;
+    }
+    await store.setSetting("rates", { ...(state.settings.rates || {}), bcel });
+    toast(t("msg.saved"));
+  },
   async erase() {
     if (
       !needWrite() ||
@@ -1291,6 +1366,7 @@ function switchLang(l) {
 // The scanner's expiry box only matters when receiving.
 function syncScanView() {
   for (const l of [$("#sexpl"), $("#sbatchl"), $("#scostl")]) if (l) l.hidden = $("#mode").value != "in";
+  scanCur();
 }
 
 const INPUT = {
@@ -1346,6 +1422,11 @@ const INPUT = {
   },
   // Typed by hand: like the date, it is for the next product scanned.
   scanBatch: () => scanner.dateTyped(),
+  scanCur: () => {
+    const c = $("#scur")?.value || "LAK";
+    if ($("#srate")) $("#srate").value = c == "LAK" ? "" : kipPer(c);
+    scanCur();
+  },
 };
 
 // One delegated handler for every button; errors become a toast.
@@ -1375,7 +1456,7 @@ document.addEventListener("change", (ev) => {
   const k = ev.target.dataset?.input;
   if (k && !allowed(CASHIER_INPUTS, k)) return;
   if (
-    ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "dashCur"].includes(k) ||
+    ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "scanCur", "dashCur"].includes(k) ||
     (k == "conv" && ev.target.tagName == "SELECT")
   )
     run(INPUT[k], ev.target);

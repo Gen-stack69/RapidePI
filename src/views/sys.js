@@ -5,6 +5,7 @@ import { isOwner, configured, myTill, canWrite, cashierUi, CASHIER_URL } from ".
 // owner, staff (shown as Manager) or cashier (021).
 const roleName = (r) => t(r == "owner" ? "role.owner" : r == "cashier" ? "role.cashier" : "role.staff");
 import { describe, tillQr, qrSvg } from "../lib/payqr.js";
+import { SIGN, shopRates, internetKipPer } from "../lib/rates.js";
 
 // Owner only: the shop's bank QR, which the till shows for transfer payments.
 // Staff never see this card, so they can't point payments at another account
@@ -162,6 +163,27 @@ function prices(s) {
   }${own}> ${t("sys.sellExpired")}</label><p class="mut">${t("sys.sellExpiredNote")}</p></div>`;
 }
 
+// The shop's exchange rates, kip per 1 baht / dollar / yuan,
+// which costs in another currency, deliveries and the dashboard use. Empty:
+// today's internet rate (shown as the placeholder). The owner's to change.
+function rates() {
+  const own = !isOwner() ? " disabled" : "",
+    r = shopRates(),
+    old = r.at && (Date.now() - new Date(r.at + "T00:00:00")) / 864e5 > 7;
+  return `<div class="card"><h3>${t("sys.rates")}</h3><p class="mut">${t("sys.ratesNote")}</p><div class="row mt">${["THB", "USD", "CNY"]
+    .map(
+      (c) =>
+        `<label style="flex:1 1 140px">${SIGN[c]} 1 ${c} = ₭<input type="number" min="0" step="any" inputmode="decimal" id="rate_${c}" value="${E(
+          r[c] || "",
+        )}" placeholder="${E(String(internetKipPer(c)))}"${own}></label>`,
+    )
+    .join("")}</div><label class="mt">${t("sys.ratesAt")}<input type="date" id="rate_at" value="${E(r.at || "")}"${own}></label>${
+    old ? `<p class="warn">${t("sys.ratesOld")}</p>` : ""
+  }<p class="mut">${t("sys.ratesEmpty")}</p><div class="row mt">${
+    own ? "" : `<button class="b" data-act="saveRates">${t("btn.save")}</button>`
+  }</div></div>`;
+}
+
 export default function sys(s) {
   const until = new Date(s.shop.plan_until),
     days = Math.ceil((until - Date.now()) / 864e5),
@@ -179,7 +201,7 @@ export default function sys(s) {
       : `<p class="mut mt">${t("sys.localNote")}</p>`
   }${otherShops(s)}</div>${
     // Cashier mode: the shop, this device's till and the language; nothing else.
-    cashierUi() ? `${tills(s)}${langCard()}` : `${billing(s)}${prices(s)}${payQr(s)}${staff(s)}${tills(s)}${langCard()}
+    cashierUi() ? `${tills(s)}${langCard()}` : `${billing(s)}${prices(s)}${rates()}${payQr(s)}${staff(s)}${tills(s)}${langCard()}
 <div class="card"><h3>${t("sys.backup")}</h3><div class="row mt"><button class="g" data-act="zip">${t(
     "sys.zip",
   )}</button><label class="g">${t(

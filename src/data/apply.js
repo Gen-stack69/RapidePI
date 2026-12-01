@@ -11,7 +11,8 @@
 // settings maps shop id → { auto_reorder, vat_rate, ... }. Lists are changed in place.
 // ctx: { shopId, userId, at (ISO time it happened), short (may go below zero),
 //        reason, reasonText (why stock left by hand, a void, a write-off: 025),
-//        unitCost (what one unit of stock coming in cost: 026) }
+//        unitCost (what one unit of stock coming in cost, in kip: 026),
+//        costCurrency, costOrig, costRate (that cost in baht, dollars or yuan: 027) }
 import { err } from "../i18n/index.js";
 import { today } from "../lib/expiry.js";
 
@@ -93,6 +94,9 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
       ...why(ctx),
       // what one unit of a delivery cost (026)
       ...(type == "in" && ctx.unitCost != null ? { unit_cost: +ctx.unitCost } : {}),
+      ...(type == "in" && ctx.unitCost != null && ctx.costCurrency && ctx.costCurrency != "LAK"
+        ? { cost_currency: ctx.costCurrency, cost_orig: +ctx.costOrig, cost_rate: +ctx.costRate }
+        : {}),
     });
   if (delta > 0) {
     // Lots never hold more than the stock: units that only fill a hole left
@@ -157,8 +161,20 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
   // Received at a cost (026): the product's cost becomes the average. The
   // usual cost again changes nothing, so a cost typed in baht stays so.
   if (delta > 0 && ctx.unitCost != null) {
-    const c = avgCost(it.qty, it.cost, delta, ctx.unitCost);
-    if (c != +it.cost) Object.assign(it, { cost: c, cost_orig: null, cost_currency: "LAK" });
+    const c = avgCost(it.qty, it.cost, delta, ctx.unitCost),
+      cur = ctx.costCurrency && ctx.costCurrency != "LAK" ? ctx.costCurrency : "LAK";
+    if (cur == "LAK") {
+      if (c != +it.cost) Object.assign(it, { cost: c, cost_orig: null, cost_currency: "LAK" });
+    } else {
+      // Bought in the currency the cost is kept in: that is averaged too (027).
+      const orig =
+        (it.cost_currency || "LAK") == cur
+          ? avgCost(it.qty, it.cost_orig, delta, ctx.costOrig)
+          : +it.qty <= 0
+            ? Math.round(+ctx.costOrig * 100) / 100
+            : Math.round((c / +ctx.costRate) * 100) / 100;
+      Object.assign(it, { cost: c, cost_orig: orig, cost_currency: cur });
+    }
   }
   it.qty = q;
   it.updated_at = new Date().toISOString();

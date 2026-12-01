@@ -136,7 +136,8 @@ export const sets = (s) => {
     ],
     Movements: [
       // User and Reason appended (025), Unit cost (026), never inserted.
-      ["Date", "SKU", "Type", "Qty", "Note", "User", "Reason", "Unit cost (LAK)"],
+      // Cost currency, Cost (original) and Rate (LAK) appended (027).
+      ["Date", "SKU", "Type", "Qty", "Note", "User", "Reason", "Unit cost (LAK)", "Cost currency", "Cost (original)", "Rate (LAK)"],
       ...s.movements.map((m) => [
         isoTime(m.created_at),
         m.sku,
@@ -146,6 +147,9 @@ export const sets = (s) => {
         whoOf(s, m.created_by),
         reasonLabel(m.reason_code, m.reason_text),
         m.unit_cost != null ? +m.unit_cost : "",
+        m.cost_currency || "",
+        m.cost_orig != null ? +m.cost_orig : "",
+        m.cost_rate != null ? +m.cost_rate : "",
       ]),
     ],
   };

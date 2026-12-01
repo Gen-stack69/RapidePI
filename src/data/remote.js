@@ -9,7 +9,7 @@ import * as apply from "./apply.js";
 import * as Q from "./queue.js";
 import * as C from "./cache.js";
 import { mergeChanges } from "./delta.js";
-import { costFields, packRow, amount, keepOwnerPrices, checkReason, importable, unitCost } from "./fields.js";
+import { costFields, packRow, amount, keepOwnerPrices, checkReason, importable, deliveryCost } from "./fields.js";
 import { toJpeg, productJpeg } from "../lib/photo.js";
 
 // Before 010_receive_packs.sql is run there is no pack_receipts table: the
@@ -53,6 +53,7 @@ function friendly(e) {
   if (/already voided/i.test(m)) return err("err.saleVoided");
   if (/only the owner/i.test(m)) return err("err.noPerm");
   if (/cost must be zero or more/i.test(m)) return err("err.costBad");
+  if (/exchange rate must be more than zero/i.test(m)) return err("err.rateBad");
   if (/lot not found/i.test(m)) return err("err.lotNotFound");
   // Chrome, Safari and Firefox word a lost connection differently.
   if (/failed to fetch|load failed|network/i.test(m)) return err("err.offline");
@@ -454,11 +455,21 @@ export async function setItemPhoto(itemId, file) {
 // reason { code, text }: needed to take stock out by hand (025).
 // cost: what one unit of stock coming in cost (026), owner only. Sent only
 // when there is one, so stock still goes in on a server before 026.
+// cost: a kip amount, or { currency, amount, rate } (027).
 const costArg = (cost) => {
-  const c = unitCost(cost);
-  if (c != null && state.role != "owner") fail("err.noPerm");
-  return c == null ? {} : { unit_cost: c };
+  const c = deliveryCost(cost);
+  if (c && state.role != "owner") fail("err.noPerm");
+  return c || {};
 };
+// The server's arguments for a delivery's cost: the currency ones only when
+// there is another currency, so a kip cost still works on a server with 026 only.
+const costParams = (a) =>
+  a.unit_cost == null
+    ? {}
+    : {
+        p_unit_cost: a.unit_cost,
+        ...(a.cost_currency ? { p_cost_currency: a.cost_currency, p_cost_orig: a.cost_orig, p_cost_rate: a.cost_rate } : {}),
+      };
 export function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null) {
   const r = (delta < 0 && note == "manual") || reason ? checkReason("remove", reason) : null;
   return queued("adjust", {
@@ -562,7 +573,7 @@ const SEND = {
       p_offline: r.offline,
       // With a cost: the version of 026, which takes every argument.
       ...(a.unit_cost != null
-        ? { p_reason: a.reason || null, p_reason_text: a.reason_text || null, p_unit_cost: a.unit_cost }
+        ? { p_reason: a.reason || null, p_reason_text: a.reason_text || null, ...costParams(a) }
         : a.reason
           ? { p_reason: a.reason, p_reason_text: a.reason_text }
           : {}),
@@ -575,7 +586,7 @@ const SEND = {
       p_client_id: r.id,
       p_at: r.at,
       p_offline: r.offline,
-      ...(a.unit_cost != null ? { p_unit_cost: a.unit_cost } : {}),
+      ...costParams(a),
     }),
   batch: (r, a) => rpc("set_lot_batch", { p_item: a.item_id, p_expiry: a.expiry, p_batch: a.batch, p_add: a.add }),
   writeoff: (r, a) =>
@@ -606,6 +617,9 @@ const ctxFor = (r) => ({
   reason: r.args?.reason || null,
   reasonText: r.args?.reason_text || null,
   unitCost: r.args?.unit_cost ?? null,
+  costCurrency: r.args?.cost_currency || null,
+  costOrig: r.args?.cost_orig ?? null,
+  costRate: r.args?.cost_rate ?? null,
 });
 function applyRecord(db, r) {
   const a = r.args,
@@ -807,9 +821,9 @@ export const addOrder = (o) => write(sb.from("orders").insert({ ...o, shop_id: s
 // batch: the batch / production number on those goods (016), kept with the date.
 export async function completeOrder(id, expiry = null, batch = "", cost = null) {
   const o = state.orders.find((x) => x.id == id),
-    c = o?.type == "in" ? costArg(cost).unit_cost : undefined;
-  // With a cost: complete_order of 026 (every argument); without, as before.
-  const args = c != null ? { p_order: id, p_expiry: expiry || null, p_unit_cost: c } : expiry ? { p_order: id, p_expiry: expiry } : { p_order: id };
+    c = o?.type == "in" ? costArg(cost) : {};
+  // With a cost: complete_order of 026/027; without, as before.
+  const args = c.unit_cost != null ? { p_order: id, p_expiry: expiry || null, ...costParams(c) } : expiry ? { p_order: id, p_expiry: expiry } : { p_order: id };
   if (!(batch && o)) return write(sb.rpc("complete_order", args));
   await must(sb.rpc("complete_order", args));
   await write(sb.rpc("set_lot_batch", { p_item: o.item_id, p_expiry: expiry || null, p_batch: batch, p_add: true }));
