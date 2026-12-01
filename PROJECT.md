@@ -73,7 +73,7 @@ The app picks its backend automatically in `src/data/store.js`:
 ### Switching to Supabase
 
 1. Create a free project at https://supabase.com (Singapore region is closest to Laos).
-2. Open **SQL Editor** and run every file in `supabase/migrations/` in number order (`001_schema.sql` to `024_advisor_lints.sql` today). An existing project runs only the files it doesn't have yet; until it does, newer features fail with errors like "column does not exist" or "function does not exist". Never change a file that has already been run: add a new numbered file instead.
+2. Open **SQL Editor** and run every file in `supabase/migrations/` in number order (`001_schema.sql` to `029_order_lines.sql` today). An existing project runs only the files it doesn't have yet; until it does, newer features fail with errors like "column does not exist" or "function does not exist". Never change a file that has already been run: add a new numbered file instead.
 3. In **Project Settings → API**, copy the Project URL and the `anon` key.
 4. Copy `.env.example` to `.env` and paste both values in.
 5. Restart `npm run dev`.
@@ -89,10 +89,10 @@ The app picks its backend automatically in `src/data/store.js`:
 | **Customers (☺)** | Name, phone and note; visits, money spent and last visit over all time; search; add and edit (anyone), delete (owner). The till has an optional customer box (type a name or phone, or ＋ to add one), and the receipt prints the name |
 | **Expiry (⏳)** | Every dated batch, soonest first: expired, then within 1 week / 1 month / 2 months (the owner picks how early to be warned), later. Once a day the open app can raise a phone/PC notification. The owner can set a lower price for one batch (₭ Price). Write off an expired batch in one tap. Lists consumables that have stock with no date yet. The nav shows a badge when something has expired |
 | **Inventory** | Add, edit and delete products; search; filter by consumable / non-consumable / expiring / expired; +/− stock buttons. Product fields: SKU, name, category, **unit** (can, bottle…), **packs** (📦: carton of 24 with its own barcode and price), **kind (consumable or non-consumable)**, barcode, quantity, **expiry date** (consumables), minimum, unit cost (typed in ₭, ฿, $ or ¥ and stored in ₭ at today's internet rate), **sell price, wholesale price and the quantity wholesale starts at** (all in ₭). |
-| **Orders** | Inbound and outbound orders; completing an order updates stock, and an order can only be completed once |
+| **Orders** | Inbound and outbound orders with several products each (`029`). Each product line is received (or sent) all at once or in parts, showing "N still to come"; an order can be closed early, and printed or exported as a signed purchase / delivery order. Only an order with nothing received yet can be deleted. Making, receiving and closing an order work offline: kept on the device and sent when the internet is back |
 | **Scanner** | Camera or USB/Bluetooth scanner. Modes: receive, ship, look up. Matches SKU (any case) or barcode, including GS1 codes (the expiry date in a GS1 DataMatrix or GS1-128 code is taken automatically). Receiving a consumable asks for its expiry date: type it (`1227`, `311227`, `31/12/2027`) or **📷 read it from a photo** of the package. **Boxes:** a carton's own barcode receives the carton (size × units). "Count as" picks *By barcode* (asks once per product, "single or which box?", when a box has no barcode or shares the single item's), *Single units* or *Boxes*. Unknown code → "📦 It's a box of a product" (link it to an existing product, so it never becomes a second product) or "Add as new product". A box may be linked **without knowing how many are inside**: those boxes wait, out of stock, under "Boxes waiting to be counted" on the dashboard until someone opens one and enters the count |
 | **Reports & export** | Inventory, sales, customers, expiry, orders and movements as PDF, print, Excel or CSV; currency converter (live rates) |
-| **Automation** | Low-stock alerts; auto-reorder creates an inbound order for (minimum × 2 − stock) when stock drops below minimum and no inbound order is pending |
+| **Automation** | Low-stock alerts; auto-reorder adds (minimum × 2 − stock) to the shop’s one open auto order when stock drops below minimum and the product is not already waiting on an inbound order |
 | **Shop & backup** | Plan and trial status, language, VAT rate (included in prices, default 10%, 0 = none), shop bank QR for payments, full ZIP backup, **import from a file** (CSV or Excel: products with stock, customers, or past sales; the columns are guessed from Loyverse's and our own headers and can be corrected on a matching screen, with a preview before anything is saved), erase all data (owner only, must type ERASE) |
 
 **Added since the end of October:**
@@ -168,7 +168,7 @@ src/lib/receipt.js         Receipt HTML and printing
 src/i18n/{en,lo,index}.js  All interface text + the t() lookup
 supabase/migrations/001_schema.sql   Tables, row-level security, stock functions
 supabase/migrations/002_pos.sql      Product kind, expiry lots, sales, receipts, void, write-off
-supabase/migrations/003…024          Later changes, one numbered file each (section 7)
+supabase/migrations/003…029          Later changes, one numbered file each (section 7)
 scripts/test-db.mjs        Database tests (PGlite)
 scripts/test-units.mjs     Front-end unit tests
 scripts/check-i18n.mjs     Translation completeness + hardcoded-text check
@@ -178,7 +178,7 @@ scripts/backup.mjs, restore-check.mjs, schedule-backup.ps1  Backups and their da
 **Conventions:**
 - Buttons use `data-act="name"`; inputs use `data-input="name"`. Handlers are in the `A` and `INPUT` maps in `src/main.js`.
 - Always escape user data with `E()` before putting it into HTML.
-- Stock only changes through `adjust`, `saveItem` or `completeOrder`, never by editing `qty` directly.
+- Stock only changes through `adjust`, `saveItem` or `receiveLine`, never by editing `qty` directly.
 - **Never write interface text in a view.** Add a key to `src/i18n/en.js` and `lo.js` and call `t("key")`, or `tn("key", n)` when a count changes the wording. `npm run check-i18n` fails the build otherwise.
 - Errors carry a key, not a sentence: `fail("err.stock", { sku, qty })` in `local.js`, mapped from Postgres messages in `remote.js` `friendly()`, and shown with `errText(e)`. This keeps messages translatable.
 
@@ -191,7 +191,8 @@ scripts/backup.mjs, restore-check.mjs, schedule-backup.ps1  Backups and their da
 - `members`: user ↔ shop, role owner/staff.
 - `settings`: low_alert, auto_reorder.
 - `items`: qty ≥ 0, SKU unique per shop ignoring case.
-- `orders`: status pending/done, auto flag.
+- `orders`: the header of an order: type in/out, supplier or customer, status pending/done/closed, auto flag.
+- `order_lines` (029): product, qty ordered, qty received so far, and the cost agreed when ordering.
 - `movements`: the stock history; it keeps the SKU even after the product is deleted.
 
 **Security:**
@@ -203,7 +204,7 @@ scripts/backup.mjs, restore-check.mjs, schedule-backup.ps1  Backups and their da
 - `create_shop`
 - `adjust_stock`: locks the row, refuses negative stock, logs the movement, auto-reorders.
 - `set_stock`
-- `complete_order`: completes only once.
+- `create_order`, `receive_order_line` (all or part of one line; the order is done when every line has all it ordered), `close_order`, `delete_order` (only while nothing was received).
 - `erase_shop_data`: owner only.
 
 **Tests:** `npm run test:db` builds the database from every migration in an in-memory Postgres (PGlite) and checks shop isolation, stock rules, orders, automation, expiry batches, the till, offline sync, staff and cashier rights, billing and plan limits. CI runs it on every push.
@@ -229,7 +230,7 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 
 **Receiving boxes (`010_receive_packs.sql`).** Stock stays counted in single units; a box is always a pack of its product. `packs.size` may be null ("not counted yet"), and the `packs_count_before_price` check means such a pack has no price, so it can't be sold by the box. Staff may now add packs and change unpriced ones; the `packs_price_guard` trigger keeps prices, and any priced pack, the owner's. `packs.size` is no longer writable directly: `set_pack_size(pack, size, fix_boxes)` sets it, moves every waiting box into stock (boxes × size, at its expiry date, note `box counted`), and can correct `fix_boxes` already received at the old count in one movement (`box count fixed`). `receive_pack(pack, boxes, expiry, client_id, at, offline)` receives boxes, queued and resent safely like `adjust_stock`: counted boxes go into stock (note `box`), uncounted ones wait. Each delivery is a row in `pack_receipts` (size null = waiting), which the app reads to show waiting boxes and to suggest how many boxes a count correction covers. `apply.js` mirrors both functions for offline and demo. Covered by 20 database checks and 5 unit checks.
 
-**Later migrations (012–024):**
+**Later migrations (012–029):**
 
 | File | What it does |
 |---|---|
@@ -242,6 +243,11 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 | `022_sync_changes.sql` | Devices fetch only rows changed since their last sync |
 | `023_plan_limits.sql` | Products, staff and photos per plan: small 2,000 / 3 / 500; Minimart 10,000 / 10 / 3,000; trial as small |
 | `024_advisor_lints.sql` | Fixes Supabase Security Advisor warnings (fixed `search_path`; helper functions for signed-in users only) |
+| `025_reasons_expired_barcodes.sql` | A reason for every removal, void and write-off; no expired stock at the till; one barcode per product |
+| `026_receive_cost.sql` | Receiving stock at a cost averages the product’s cost (weighted average) |
+| `027_receive_currency.sql` | A delivery’s cost in baht, dollars or yuan, with its exchange rate |
+| `028_old_signatures.sql` | Old versions of the stock functions closed to the app; only the newest can be called |
+| `029_order_lines.sql` | Orders with several products (`order_lines`), received in parts, closed early; auto-reorder fills one open auto order. Orders from before became one line each. Two bridge triggers keep an app from before 029 working until a later migration closes that way |
 
 **Staff (`005_staff.sql`).** Each cashier has their own login. The owner taps “Add a cashier” in Shop & backup and gets a one-time code (8 characters, 24 hours, at most 10 open per shop). The cashier creates an account and, on the screen that would otherwise create a shop, types the code under “Join a shop”; they join as staff. The owner's Staff card lists everyone with their email and can cancel codes or remove a cashier (whose till is then retired separately). The `invites` table is reachable only through the functions. Covered by 15 database checks.
 
@@ -321,7 +327,7 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 
 ## 10. Next steps
 
-1. **Check the live database is up to date:** every migration up to `024_advisor_lints.sql` must be applied on the Supabase project, or the workers.dev sites will fail on newer features.
+1. **Check the live database is up to date:** every migration up to `029_order_lines.sql` must be applied on the Supabase project, or the workers.dev sites will fail on newer features.
 2. **Phone test:** on a cheap Android and an iPhone, scan real products at odd angles, read real expiry labels, and sell offline on two phones at once (airplane mode, sell, reconnect, compare with the cash count). The numbers in section 5 are from a PC.
 3. **Get the first pilot shops** (the plan's week 1–3 sales work): interview shop owners in Vientiane and set up 3–5 shops for free, in person.
 4. **Before real shop data:** off-machine backups, a staging Supabase project for migrations, and Sentry error tracking.

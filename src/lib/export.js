@@ -4,7 +4,7 @@ import { $, E, download } from "./util.js";
 import { t, lang } from "../i18n/index.js";
 import { saleNo } from "../data/apply.js";
 import { today as localToday } from "./expiry.js";
-import { report, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf } from "./report.js";
+import { report, orderReport, orderNo, linesOf, toCome, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf } from "./report.js";
 import { xlsxBlob } from "./xlsxw.js";
 import regularUrl from "../assets/fonts/pdf-regular.ttf?url";
 import boldUrl from "../assets/fonts/pdf-bold.ttf?url";
@@ -123,16 +123,23 @@ export const sets = (s) => {
           return [i.sku, i.name, l.expiry, +l.qty, l.qty * i.cost, l.batch || ""];
         }),
     ],
+    // One row per product line of an order (029).
     Orders: [
-      ["Date", "Type", "SKU", "Qty", "Party", "Status"],
-      ...s.orders.map((o) => [
-        isoTime(o.created_at),
-        o.type == "in" ? "Inbound" : "Outbound",
-        sku(o.item_id),
-        +o.qty,
-        o.party,
-        o.status == "done" ? "Done" : "Pending",
-      ]),
+      ["Date", "Order", "Type", "SKU", "Qty", "Received", "To come", "Unit cost (LAK)", "Party", "Status"],
+      ...s.orders.flatMap((o) =>
+        linesOf(s, o).map((l) => [
+          isoTime(o.created_at),
+          orderNo(o),
+          o.type == "in" ? "Inbound" : "Outbound",
+          sku(l.item_id),
+          +l.qty,
+          +l.received,
+          toCome(l),
+          l.unit_cost == null ? "" : money2(l.unit_cost),
+          o.party,
+          { pending: "Pending", done: "Done", closed: "Closed" }[o.status] || o.status,
+        ]),
+      ),
     ],
     Movements: [
       // User and Reason appended (025), Unit cost (026), never inserted.
@@ -317,14 +324,16 @@ export const reportHtml = (R) => {
 };
 
 /** Print a set on paper (the print dialog can also save it as a PDF). */
-export async function printSet(s, k) {
+export const printSet = (s, k) => printReport(report(s, k));
+
+async function printReport(R) {
   // The print font loads only when first used: wait for it, or the first
   // printout comes out in the fallback font.
   await Promise.all([
     document.fonts.load('10px "RAPIDE POS-IMS PDF"'),
     document.fonts.load('bold 10px "RAPIDE POS-IMS PDF"'),
   ]).catch(() => {});
-  $("#print").innerHTML = reportHtml(report(s, k));
+  $("#print").innerHTML = reportHtml(R);
   document.body.classList.add("printing");
   const done = () => {
     document.body.classList.remove("printing");
@@ -345,6 +354,14 @@ export async function exportSet(s, k, f) {
       fileName(s, k, "xlsx"),
     );
   return reportPdf(R, fileName(s, k, "pdf"));
+}
+
+/** One order (029) as a printed form, a PDF or an Excel file. */
+export async function exportOrder(s, o, f) {
+  const R = orderReport(s, o);
+  if (f == "print") return printReport(R);
+  if (f == "xlsx") return download(await xlsxBlob([reportSheet(R)], lang() == "lo" ? "Phetsarath OT" : "Calibri"), fileName(s, R.no, "xlsx"));
+  return reportPdf(R, fileName(s, R.no, "pdf"));
 }
 
 export async function exportZip(s) {
@@ -370,6 +387,7 @@ export async function exportZip(s) {
         customers: s.customers,
         lots: s.lots,
         orders: s.orders,
+        order_lines: s.orderLines,
         movements: s.movements,
         sales: s.sales,
         sale_lines: s.saleLines,

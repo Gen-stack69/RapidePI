@@ -10,7 +10,8 @@ import "@fontsource/noto-sans-lao/lao-700.css";
 import { $, E, toast, form, pickPhoto, checkExpiry, slashDate, dateText, fmt, num, dt, batchField, reasonFields, reasonOf, download } from "./lib/util.js";
 import { t, tn, errText, setLang, other, applyStatic, fDateTime, fTime } from "./i18n/index.js";
 import { readTable, guessKind, guessColumns, build, KINDS } from "./lib/importer.js";
-import { exportSet, exportZip } from "./lib/export.js";
+import { exportSet, exportZip, exportOrder } from "./lib/export.js";
+import { toCome } from "./lib/report.js";
 import { toCsv } from "./lib/csv.js";
 import * as store from "./data/store.js";
 import { state, canWrite, isOwner, isCashier, cashierUi, CASHIER_SITE, CASHIER_URL } from "./data/store.js";
@@ -27,7 +28,7 @@ import * as scanner from "./scanner.js";
 import dash, { ui as dashUi } from "./views/dash.js";
 import inv, { ui as invUi, rows as invRows } from "./views/inv.js";
 import { ui as expUi, lists as expLists } from "./views/exp.js";
-import ord from "./views/ord.js";
+import ord, { ordUi } from "./views/ord.js";
 import scan from "./views/scan.js";
 import rep, { conv, refreshRates } from "./views/rep.js";
 import auto from "./views/auto.js";
@@ -37,7 +38,7 @@ import exp from "./views/exp.js";
 import admin, { load as loadAdmin, toggleHistory } from "./views/admin.js";
 import { planName } from "./views/sys.js";
 import { tillQr, qrSvg } from "./lib/payqr.js";
-import { status, SOON_DAYS, setSoonDays, daysLeft } from "./lib/expiry.js";
+import { status, SOON_DAYS, setSoonDays, daysLeft, lookupCode } from "./lib/expiry.js";
 import { CUR, SIGN, kipPer, rateInfo } from "./lib/rates.js";
 import { registerSW } from "virtual:pwa-register";
 import { showTheme, switchTheme } from "./lib/theme.js";
@@ -728,6 +729,39 @@ function newCost(it, qty, fm) {
   return each + t("f.newCost", { c: fmt(avgCost(now.qty, now.cost, +qty, kip)) });
 }
 
+/** The receive dialog's cost, filled in with the cost agreed when ordering
+ * (029) when there is one, else with today's cost as for any delivery. */
+function lineCostField(it, l) {
+  const f = costField(it);
+  if (!f.length || l.unit_cost == null) return f;
+  const cur = l.cost_currency || "LAK",
+    set = (k, v) => Object.assign(f.find((x) => x.k == k), v);
+  set("cost_cur", { value: cur });
+  set("cost", { value: cur == "LAK" ? +l.unit_cost : +l.cost_orig, hint: t("ord.costFromOrder") });
+  set("cost_rate", { value: cur == "LAK" ? 1 : +l.cost_rate, hint: " " });
+  return f;
+}
+
+/** A product for the order being made (029): scanned (its barcode, or a box's,
+ * which counts as that many units), picked from the list or typed by name. */
+function addOrderLine(code, qty) {
+  code = String(code || "").trim();
+  if (!code) return toast(t("msg.pickProduct"), true);
+  const lc = code.toLowerCase(),
+    found = lookupCode(state.items, code, state.packs),
+    named = state.items.filter((i) => [i.sku, i.name, i.barcode].join(" ").toLowerCase().includes(lc)),
+    it = found.item || state.items.find((i) => `${i.sku} – ${i.name}` == code) || (named.length == 1 ? named[0] : null);
+  if (!it) return toast(t("pos.notFound", { code }), true);
+  const n = (+qty > 0 ? +qty : 1) * (found.item && found.pack?.size ? +found.pack.size : 1),
+    l = ordUi.lines.find((x) => x.item_id == it.id);
+  if (l) l.qty = +l.qty + n;
+  else ordUi.lines.push({ item_id: it.id, qty: n, cost: costIn(it, ordUi.cur) });
+  // Forced: the scan box still has the focus, which would keep the screen as it was.
+  render(true);
+  // Ready for the next scan.
+  $("#oq")?.focus();
+}
+
 /** The scanner's rate box: only for a cost in another currency. */
 function scanCur() {
   const c = $("#scur")?.value || "LAK",
@@ -927,46 +961,78 @@ const A = {
     if (!f) return;
     toast(t("msg.adjusted", { sku: it.sku, sign: dir > 0 ? "+" : "−", q: +f.q }));
   },
-  async addOrder() {
-    if (!needWrite()) return;
-    const item_id = $("#o_s").value,
-      qty = +$("#o_q").value;
-    if (!item_id || !(qty > 0)) return toast(t("msg.pickProduct"), true);
-    await store.addOrder({ item_id, qty, type: $("#o_t").value, party: $("#o_p").value.trim() });
-    toast(t("msg.orderCreated"));
+  // ---- orders (029): several products, received in parts ----
+  ordAddLine: () => addOrderLine($("#oq")?.value, $("#o_q")?.value),
+  ordDropLine(el) {
+    ordUi.lines.splice(+el.dataset.i, 1);
+    render(true);
   },
-  async doneOrder(el) {
+  ordOpen(el) {
+    ordUi.open = ordUi.open == el.dataset.id ? null : el.dataset.id;
+    render();
+  },
+  async createOrder() {
     if (!needWrite()) return;
-    // Goods arriving can carry their expiry date and batch no., so they
-    // show on the Expiry screen like stock received any other way.
-    const o = state.orders.find((x) => x.id == el.dataset.id),
-      it = o && state.items.find((i) => i.id == o.item_id);
-    if (o?.type == "in" && it) {
-      const f = await form(
-        t("title.receiveOrder", { qty: num(o.qty), name: it.name }),
-        [
-          {
-            k: "expiry",
-            label: t("f.expiry"),
-            type: "expiry",
-            tools: [{ act: "readDate", label: t("btn.readDate") }],
-            hint: t("f.expiryHint"),
-          },
-          batchField(),
-          ...costField(it),
-        ],
-        t("ord.complete"),
-        "",
-        async (f) => (await store.completeOrder(el.dataset.id, f.expiry || null, f.batch?.trim() || "", costOf(f)), ""),
-        (fm) => newCost(it, o.qty, fm),
-      );
-      if (!f) return;
-    } else await store.completeOrder(el.dataset.id, null, "");
-    toast(t("msg.orderDone"));
+    const u = ordUi;
+    if (!u.lines.length) return toast(t("err.orderEmpty"), true);
+    // Costs only on inbound orders, and only the owner's; an empty box is none.
+    const cost = (c) =>
+      u.type != "in" || !isOwner() || String(c ?? "").trim() == "" ? null : u.cur == "LAK" ? c : { currency: u.cur, amount: c, rate: u.rate };
+    await store.createOrder(
+      u.type,
+      u.party.trim(),
+      u.lines.map((l) => ({ item_id: l.item_id, qty: l.qty, cost: cost(l.cost) })),
+    );
+    Object.assign(ordUi, { party: "", lines: [] });
+    toast(navigator.onLine ? t("msg.orderCreated") : t("ord.savedHere"));
+    render(true);
+  },
+  // Goods arriving can carry their expiry date and batch no., so they show on
+  // the Expiry screen like stock received any other way. The cost agreed when
+  // ordering is filled in; the bill on arrival is what counts.
+  async recvLine(el) {
+    if (!needWrite()) return;
+    const l = state.orderLines.find((x) => x.id == el.dataset.id),
+      o = l && state.orders.find((x) => x.id == l.order_id),
+      it = l && state.items.find((i) => i.id == l.item_id);
+    if (!o || !it) return toast(t("err.orderNotFound"), true);
+    const inb = o.type == "in",
+      qty = {
+        k: "q",
+        label: t(inb ? "f.qtyIn" : "f.qtyOut"),
+        type: "number",
+        value: toCome(l) || "",
+        hint: t(inb ? "ord.lineHintIn" : "ord.lineHintOut", { o: num(l.qty), r: num(l.received) }),
+      };
+    const f = await form(
+      t(inb ? "title.receiveLine" : "title.shipLine", { name: it.name }),
+      inb
+        ? [
+            qty,
+            { k: "expiry", label: t("f.expiry"), type: "expiry", tools: [{ act: "readDate", label: t("btn.readDate") }], hint: t("f.expiryHint") },
+            batchField(),
+            ...lineCostField(it, l),
+          ]
+        : [qty],
+      t(inb ? "ord.receive" : "ord.ship"),
+      "",
+      async (f) => (await store.receiveLine(l.id, f.q, f.expiry || null, f.batch?.trim() || "", inb ? costOf(f) : null), ""),
+      inb ? (fm) => newCost(it, fm.elements.q?.value, fm) : null,
+    );
+    if (f) toast(navigator.onLine ? t(inb ? "msg.lineReceived" : "msg.lineSent") : t("ord.savedHere"));
+  },
+  async closeOrder(el) {
+    if (!needWrite() || !confirm(t("ask.closeOrder"))) return;
+    await store.closeOrder(el.dataset.id);
+    toast(navigator.onLine ? t("msg.orderClosed") : t("ord.savedHere"));
   },
   async delOrder(el) {
     if (!needWrite() || !confirm(t("ask.delOrder"))) return;
     await store.deleteOrder(el.dataset.id);
+  },
+  ordDoc(el) {
+    const o = state.orders.find((x) => x.id == el.dataset.id);
+    if (o) return exportOrder(state, o, el.dataset.fmt);
   },
   // ---- expiry ----
   async readDate(el) {
@@ -1413,6 +1479,26 @@ const INPUT = {
     $("#tb").innerHTML = invRows(state);
   },
   pos: (el) => till.typed(el),
+  // The order being made (029): kept as typed, so a redraw loses nothing.
+  ordType(el) {
+    ordUi.type = el.value;
+    render(true);
+  },
+  ordParty: (el) => (ordUi.party = el.value),
+  ordCur(el) {
+    ordUi.cur = el.value;
+    ordUi.rate = el.value == "LAK" ? "" : kipPer(el.value);
+    for (const l of ordUi.lines) {
+      const it = state.items.find((i) => i.id == l.item_id);
+      if (it) l.cost = costIn(it, el.value);
+    }
+    render(true);
+  },
+  ordRate: (el) => (ordUi.rate = el.value),
+  ordLine(el) {
+    const l = ordUi.lines[+el.dataset.i];
+    if (l) l[el.dataset.k] = el.value;
+  },
   // A new mode is a new delivery: ask "single or box?" again.
   scanMode: () => (syncScanView(), scanner.unitModeChanged()),
   scanUnit: () => scanner.unitModeChanged(),
@@ -1450,13 +1536,13 @@ document.addEventListener("input", (ev) => {
   const k = ev.target.dataset?.input;
   if (!allowed(CASHIER_INPUTS, k)) return;
   if (k == "scanExpiry") slashDate(ev.target, ev);
-  if (["search", "expSearch", "conv", "pos", "scanExpiry", "scanBatch"].includes(k)) INPUT[k](ev.target);
+  if (["search", "expSearch", "conv", "pos", "scanExpiry", "scanBatch", "ordParty", "ordRate", "ordLine"].includes(k)) INPUT[k](ev.target);
 });
 document.addEventListener("change", (ev) => {
   const k = ev.target.dataset?.input;
   if (k && !allowed(CASHIER_INPUTS, k)) return;
   if (
-    ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "scanCur", "dashCur"].includes(k) ||
+    ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "scanCur", "dashCur", "ordType", "ordCur"].includes(k) ||
     (k == "conv" && ev.target.tagName == "SELECT")
   )
     run(INPUT[k], ev.target);
@@ -1472,6 +1558,11 @@ document.addEventListener("keydown", (ev) => {
   if (el.id == "pq") {
     ev.preventDefault();
     till.addCode(el.value);
+  }
+  // A new order: a USB scanner types the code and presses Enter (029).
+  if (el.id == "oq") {
+    ev.preventDefault();
+    addOrderLine(el.value, $("#o_q")?.value);
   }
   if (el.id == "ppaid" || el.id == "pdisc") {
     ev.preventDefault();
@@ -1515,6 +1606,8 @@ async function openOther(m) {
   toast(t("msg.opening", { name: m.shops.name }));
   // A sale in progress belongs to this shop: its lines are this shop's products.
   till.reset();
+  // So is an order being made.
+  Object.assign(ordUi, { party: "", lines: [], open: null });
   try {
     await store.openShop(m);
   } catch (e) {
@@ -1603,7 +1696,8 @@ if (!store.configured) {
         // The next person to sign in on this till starts with an empty sale
         // (also the one kept for a reload: cleared while the shop is known).
         till.clear();
-        Object.assign(state, { user: null, shop: null, items: [], orders: [], movements: [] });
+        Object.assign(state, { user: null, shop: null, items: [], orders: [], orderLines: [], movements: [] });
+        Object.assign(ordUi, { party: "", lines: [], open: null });
         await scanner.cam(false);
         return showAuth();
       }

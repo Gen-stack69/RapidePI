@@ -1590,6 +1590,19 @@ button.bt.on .chev {
 .rt tr.bd.open > td {
   border-bottom: 1px solid var(--line);
 }
+/* An order opened in the list (029): its products under it, set in from the left. */
+.rt tr.sub > td {
+  padding: 4px 8px 12px 20px;
+  border-left: 2px solid var(--edge);
+  white-space: normal;
+}
+@media (max-width: 700px) {
+  .rt tr.sub > td {
+    display: block;
+    text-align: left;
+    padding: 4px 0 8px 10px;
+  }
+}
 .bdw {
   display: grid;
   grid-template-rows: 0fr;

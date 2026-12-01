@@ -1563,5 +1563,202 @@ await ok("a void with a reason: newest void_sale_by_client", async () => {
   eq((await one(B, "select status from sales where client_id = 'cust-sale-2'")).status, "void", "void");
 });
 
+// ---------- 029: orders with several lines, received in parts ----------
+console.log("\nOrders with several lines (029)");
+const oItem1 = (await one(R1, "insert into items (shop_id, sku, name, cost, min_qty) values ($1, 'OL-1', 'Beerlao', 1000, 5) returning id", [shopR])).id,
+  oItem2 = (await one(R1, "insert into items (shop_id, sku, name, cost) values ($1, 'OL-2', 'Pepsi', 2000) returning id", [shopR])).id,
+  oItem3 = (await one(R1, "insert into items (shop_id, sku, name) values ($1, 'OL-3', 'Water') returning id", [shopR])).id;
+// Made before 029, the old way: one waiting, one done.
+const legacyWait = (await one(R1, "insert into orders (shop_id, item_id, type, qty) values ($1, $2, 'in', 4) returning id", [shopR, oItem3])).id;
+const legacyDone = (await one(R1, "select id from orders where shop_id = $1 and status = 'done' limit 1", [shopR])).id;
+await applyMigration(db, "029_order_lines.sql");
+
+const stockOf = async (id) => +(await one(R1, "select qty from items where id = $1", [id])).qty;
+const lineOf = (order, id) => one(R1, "select * from order_lines where order_id = $1 and item_id = $2", [order, id]);
+const statusOf = async (order) => (await one(R1, "select status from orders where id = $1", [order])).status;
+const createOrder = (user, type, lines, party = "Lao Brewery", id = crypto.randomUUID(), at = null) =>
+  one(user, "select create_order($1, $2::uuid, $3, $4, $5::jsonb, $6::timestamptz) id", [shopR, id, type, party, JSON.stringify(lines), at]).then((r) => r.id);
+let nCid = 0;
+const recvLine = (user, line, qty, { expiry = null, batch = null, cost = null, cur = null, orig = null, rate = null, cid, at = null, offline = false } = {}) =>
+  as(
+    user,
+    "select receive_order_line($1, $2::numeric, $3::date, $4::text, $5::numeric, $6::text, $7::numeric, $8::numeric, $9::text, $10::timestamptz, $11::boolean)",
+    [line, qty, expiry, batch, cost, cur, orig, rate, cid || `ol-rcv-${String(++nCid).padStart(4, "0")}`, at, offline],
+  );
+
+await ok("orders from before became one line each", async () => {
+  const w = await one(R1, "select qty, received from order_lines where order_id = $1", [legacyWait]);
+  eq(+w.qty + "/" + +w.received, "4/0", "waiting");
+  const d = await one(R1, "select qty = received ok from order_lines where order_id = $1", [legacyDone]);
+  eq(d.ok, true, "done one fully received");
+});
+let mOrd;
+await ok("an order with three products", async () => {
+  mOrd = await createOrder(R1, "in", [
+    { item_id: oItem1, qty: 50, unit_cost: 1200 },
+    { item_id: oItem2, qty: 20, cost_currency: "THB", cost_orig: 4, cost_rate: 700 },
+    { item_id: oItem3, qty: 10 },
+  ]);
+  eq((await one(R1, "select count(*) n from order_lines where order_id = $1", [mOrd])).n, 3, "lines");
+  const o = await one(R1, "select party, status, item_id from orders where id = $1", [mOrd]);
+  eq(o.party + " " + o.status + " " + o.item_id, "Lao Brewery pending null", "header");
+  const l2 = await lineOf(mOrd, oItem2);
+  eq(+l2.unit_cost + " " + l2.cost_currency + " " + +l2.cost_orig, "2800 THB 4", "planned cost in baht");
+  eq((await lineOf(mOrd, oItem3)).unit_cost, null, "no cost");
+});
+await rejects("an order with no products is refused", () => createOrder(R1, "in", []));
+await rejects("a line of zero is refused", () => createOrder(R1, "in", [{ item_id: oItem1, qty: 0 }]));
+await rejects("another shop's product is refused", () => createOrder(R1, "in", [{ item_id: item, qty: 1 }]));
+await rejects("staff cannot put a cost on an order", () => createOrder(R3, "in", [{ item_id: oItem1, qty: 1, unit_cost: 5 }]));
+await ok("staff can make an order without costs", async () => {
+  const o = await createOrder(R3, "in", [{ item_id: oItem3, qty: 2 }]);
+  await as(R1, "select delete_order($1)", [o]);
+});
+await rejects("a cashier cannot make an order", () => createOrder(R2, "in", [{ item_id: oItem3, qty: 2 }]));
+await rejects("the lines cannot be written directly", () =>
+  as(R1, "update order_lines set received = 50 where order_id = $1", [mOrd]).then((r) => {
+    if (!r.affectedRows) throw new Error("0 rows");
+  }).then(() => { throw new Error("updated"); }, (e) => { if (e.message == "updated") return; throw e; }));
+await ok("30 of 50 arrive: stock, cost over 30, and 20 still to come", async () => {
+  const l = await lineOf(mOrd, oItem1);
+  await recvLine(R1, l.id, 30, { cost: 1200, expiry: "2099-05-01", batch: "LB-7" });
+  eq(await stockOf(oItem1), 30, "stock");
+  eq(+(await one(R1, "select cost from items where id = $1", [oItem1])).cost, 1200, "cost (no stock before)");
+  const after = await lineOf(mOrd, oItem1);
+  eq(+after.qty - +after.received, 20, "still to come");
+  eq(await statusOf(mOrd), "pending", "still waiting");
+  eq((await one(R1, "select batch from lots where item_id = $1 and expiry = '2099-05-01'", [oItem1])).batch, "LB-7", "batch set");
+});
+await ok("the same receive sent twice counts once", async () => {
+  const l = await lineOf(mOrd, oItem1);
+  await recvLine(R1, l.id, 5, { cid: "ol-dup-0001" });
+  await recvLine(R1, l.id, 5, { cid: "ol-dup-0001" });
+  eq(+(await lineOf(mOrd, oItem1)).received, 35, "received once");
+  eq(await stockOf(oItem1), 35, "stock once");
+});
+await ok("the rest at a new cost averages over what came", async () => {
+  const l = await lineOf(mOrd, oItem1);
+  await recvLine(R1, l.id, 15, { cost: 2600 });
+  eq(+(await one(R1, "select cost from items where id = $1", [oItem1])).cost, 1620, "(35 x 1,200 + 15 x 2,600) / 50");
+});
+await ok("a line in baht, and staff receiving without a cost", async () => {
+  await recvLine(R1, (await lineOf(mOrd, oItem2)).id, 20, { cur: "THB", orig: 4, rate: 700 });
+  const r = await one(R1, "select cost, cost_currency from items where id = $1", [oItem2]);
+  eq(+r.cost + " " + r.cost_currency, "2800 THB", "baht");
+  await recvLine(R3, (await lineOf(mOrd, oItem3)).id, 4);
+  eq(await statusOf(mOrd), "pending", "water still to come");
+});
+await rejects("staff cannot receive at a cost", async () => recvLine(R3, (await lineOf(mOrd, oItem3)).id, 1, { cost: 1 }));
+await rejects("a cashier cannot receive", async () => recvLine(R2, (await lineOf(mOrd, oItem3)).id, 1));
+await rejects("receiving zero is refused", async () => recvLine(R1, (await lineOf(mOrd, oItem3)).id, 0));
+await rejects("a received order cannot be deleted", () => as(R1, "select delete_order($1)", [mOrd]));
+await ok("more than ordered is recorded, and the order is done", async () => {
+  await recvLine(R1, (await lineOf(mOrd, oItem3)).id, 7);
+  eq(+(await lineOf(mOrd, oItem3)).received, 11, "11 of 10");
+  eq(await statusOf(mOrd), "done", "done");
+});
+await rejects("a done order takes no more", async () => recvLine(R1, (await lineOf(mOrd, oItem3)).id, 1));
+let early;
+await ok("closing early: what never came stays unreceived", async () => {
+  early = await createOrder(R1, "in", [{ item_id: oItem3, qty: 10 }]);
+  await recvLine(R1, (await lineOf(early, oItem3)).id, 6);
+  await as(R3, "select close_order($1)", [early]);
+  eq(await statusOf(early), "closed", "closed");
+  eq(+(await lineOf(early, oItem3)).received, 6, "6 received");
+});
+await rejects("a closed order takes no more", async () => recvLine(R1, (await lineOf(early, oItem3)).id, 1));
+await ok("closing it again (sent twice) changes nothing", async () => {
+  await as(R1, "select close_order($1)", [early]);
+  eq(await statusOf(early), "closed", "still closed");
+});
+await ok("offline, a delivery on an order closed meanwhile is still recorded", async () => {
+  const before = await stockOf(oItem3);
+  await recvLine(R1, (await lineOf(early, oItem3)).id, 2, { offline: true });
+  eq(await stockOf(oItem3), before + 2, "stock in");
+  eq(+(await lineOf(early, oItem3)).received + " " + (await statusOf(early)), "8 closed", "recorded, still closed");
+});
+await ok("an outbound order ships in parts", async () => {
+  const before = await stockOf(oItem1);
+  const out = await createOrder(R1, "out", [{ item_id: oItem1, qty: 8, unit_cost: 99 }], "Shop 2");
+  eq((await lineOf(out, oItem1)).unit_cost, null, "no cost on outbound");
+  await recvLine(R1, (await lineOf(out, oItem1)).id, 3);
+  eq(await stockOf(oItem1), before - 3, "shipped 3");
+  await recvLine(R1, (await lineOf(out, oItem1)).id, 5);
+  eq(await statusOf(out), "done", "done");
+});
+await ok("an order made offline: sent twice it is made once, at the device's time, and its lines keep their ids", async () => {
+  const id = crypto.randomUUID(), line = crypto.randomUUID(), at = new Date(Date.now() - 3600e3).toISOString();
+  const lines = [{ id: line, item_id: oItem3, qty: 5 }];
+  await createOrder(R1, "in", lines, "Offline supplier", id, at);
+  await createOrder(R1, "in", lines, "Offline supplier", id, at);
+  eq((await one(R1, "select count(*) n from orders where id = $1", [id])).n, 1, "one order");
+  eq((await one(R1, "select count(*) n from order_lines where order_id = $1", [id])).n, 1, "one line");
+  eq(Math.abs(new Date((await one(R1, "select created_at from orders where id = $1", [id])).created_at) - new Date(at)) < 1000, true, "device time");
+  await recvLine(R1, line, 5, { offline: true, at, cid: "ol-off-0001" });
+  eq(await statusOf(id), "done", "received offline by its own line id");
+});
+await rejects("another shop cannot reuse an order id", async () => {
+  const id = crypto.randomUUID();
+  await createOrder(R1, "in", [{ id: crypto.randomUUID(), item_id: oItem3, qty: 1 }], "x", id);
+  await as(B, "select create_order($1, $2::uuid, 'in', 'x', '[]'::jsonb, null::timestamptz)", [shopB, id]);
+});
+await ok("offline, a shipment with too little stock shown still goes out", async () => {
+  const out = await createOrder(R1, "out", [{ item_id: oItem3, qty: 1000 }]);
+  const before = await stockOf(oItem3);
+  await recvLine(R1, (await lineOf(out, oItem3)).id, before + 3, { offline: true });
+  eq(await stockOf(oItem3), -3, "short by 3");
+});
+await rejects("shipping more than in stock is refused", async () => {
+  const out = await createOrder(R1, "out", [{ item_id: oItem3, qty: 1000 }]);
+  await recvLine(R1, (await lineOf(out, oItem3)).id, 1000);
+});
+await rejects("staff cannot delete an order", async () =>
+  as(R3, "select delete_order($1)", [await createOrder(R1, "in", [{ item_id: oItem3, qty: 1 }])]));
+await ok("the owner deletes an order made by mistake", async () => {
+  const o = await createOrder(R1, "in", [{ item_id: oItem3, qty: 1 }]);
+  await as(R1, "select delete_order($1)", [o]);
+  eq((await one(R1, "select count(*) n from order_lines where order_id = $1", [o])).n, 0, "lines gone");
+});
+await ok("auto reorder puts low products on one auto order, also during a cashier's sale", async () => {
+  await as(R1, "update settings set auto_reorder = true where shop_id = $1", [shopR]);
+  const pA = (await one(R1, "insert into items (shop_id, sku, name, price, min_qty) values ($1, 'AU-1', 'Noodles', 100, 10) returning id", [shopR])).id,
+    pB = (await one(R1, "insert into items (shop_id, sku, name, price, min_qty) values ($1, 'AU-2', 'Eggs', 100, 10) returning id", [shopR])).id;
+  for (const [p, cid] of [[pA, "au-in-0001"], [pB, "au-in-0002"]])
+    await newAdjust(R1, p, 12, "manual", cid);
+  const sell = (p, cid) =>
+    one(R2, "select create_sale($1, $2, $3::jsonb, 0, 'cash', 1e9, null, $4) id", [shopR, cid, JSON.stringify([{ item_id: p, qty: 4 }]), tillR]);
+  await sell(pA, "au-sale-0001"); // 8 < 10
+  await sell(pB, "au-sale-0002");
+  await sell(pA, "au-sale-0003"); // still low: no second line
+  const r = (await as(R1, "select o.id, l.item_id, l.qty from orders o join order_lines l on l.order_id = o.id where o.shop_id = $1 and o.auto and o.status = 'pending' and o.item_id is null", [shopR])).rows;
+  eq(new Set(r.map((x) => x.id)).size, 1, "one auto order");
+  eq(r.map((x) => +x.qty).join(","), "12,12", "one line each (2 x 10 - 8), none added by the second sale");
+});
+await ok("the app from before: an order made and completed the old way", async () => {
+  const o = (await one(R1, "insert into orders (shop_id, item_id, type, qty) values ($1, $2, 'in', 3) returning id", [shopR, oItem3])).id;
+  eq(+(await lineOf(o, oItem3)).qty, 3, "line made");
+  await as(R1, "select complete_order($1, null::date, null::numeric, null::text, null::numeric, null::numeric)", [o]);
+  eq(+(await lineOf(o, oItem3)).received, 3, "line received");
+});
+await ok("devices download the lines", async () => {
+  const c = (await one(R1, "select sync_changes($1, now() - interval '1 hour') c", [shopR])).c;
+  eq(c.order_lines.some((l) => l.order_id == mOrd), true, "lines in sync_changes");
+});
+await ok("another shop sees no lines", async () =>
+  eq((await one(B, "select count(*) n from order_lines")).n, 0, "rows"));
+await ok("what the app queues for orders (remote.js SEND) names exactly the functions' arguments", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/data/remote.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const send = src.slice(src.indexOf("const SEND = {"), src.indexOf("\n};", src.indexOf("const SEND = {")));
+  const SPREAD = { "...costParams(a)": ["p_unit_cost", "p_cost_currency", "p_cost_orig", "p_cost_rate"] };
+  for (const [op, fn] of [["order", "create_order"], ["recv", "receive_order_line"], ["close", "close_order"]]) {
+    const m = new RegExp(String.raw`\n  ${op}: \(r, a\) =>\s*rpc\("${fn}", \{([\s\S]*?)\}\)`).exec(send);
+    if (!m) throw new Error(`SEND.${op} not found`);
+    const keys = [...m[1].matchAll(/(p_\w+):/g)].map((x) => x[1]);
+    for (const [s, ks] of Object.entries(SPREAD)) if (m[1].includes(s)) keys.push(...ks);
+    const args = (await one(R1, "select proargnames from pg_proc where proname = $1 and has_function_privilege('authenticated', oid, 'execute')", [fn])).proargnames;
+    eq(keys.sort().join(","), [...args].sort().join(","), fn);
+  }
+});
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

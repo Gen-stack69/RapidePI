@@ -22,7 +22,14 @@ function load() {
   } catch {}
   if (!d || !d.shops) d = { shops: [], settings: {} };
   // Data saved before expiry tracking and the till existed lacks these lists.
-  for (const k of ["items", "orders", "movements", "lots", "ulots", "sales", "sale_lines", "packs", "pack_receipts", "customers"]) d[k] ||= [];
+  for (const k of ["items", "orders", "order_lines", "movements", "lots", "ulots", "sales", "sale_lines", "packs", "pack_receipts", "customers"]) d[k] ||= [];
+  // As 029 does: an order of one product becomes an order with one line.
+  for (const o of d.orders)
+    if (o.item_id) {
+      d.order_lines.push({ id: crypto.randomUUID(), shop_id: o.shop_id, order_id: o.id, item_id: o.item_id, qty: +o.qty, received: o.status == "done" ? +o.qty : 0, created_at: o.created_at });
+      delete o.item_id;
+      delete o.qty;
+    }
   // 018 kept a no-date number on the product; 019 makes it a batch of its own.
   for (const i of d.items)
     if (i.batch) {
@@ -105,6 +112,7 @@ export async function reload() {
     byNewest = (a, b) => (a.created_at < b.created_at ? 1 : -1);
   state.items = mine(db.items).sort((a, b) => a.sku.localeCompare(b.sku));
   state.orders = mine(db.orders).sort(byNewest);
+  state.orderLines = mine(db.order_lines);
   state.movements = mine(db.movements)
     .filter((m) => new Date(m.created_at) >= since)
     .sort(byNewest);
@@ -243,7 +251,7 @@ export async function deleteItem(id) {
   writable();
   ownerOnly();
   db.items = db.items.filter((i) => !(i.id == id && i.shop_id == shopId()));
-  db.orders = db.orders.filter((o) => o.item_id != id);
+  db.order_lines = db.order_lines.filter((l) => l.item_id != id);
   db.lots = db.lots.filter((l) => l.item_id != id);
   db.ulots = db.ulots.filter((l) => l.item_id != id);
   db.packs = db.packs.filter((p) => p.item_id != id);
@@ -283,48 +291,48 @@ export async function importItems(list) {
   return n;
 }
 
-// ---------- orders ----------
+// ---------- orders (the rules in apply.js, as 029_order_lines.sql) ----------
 
-export async function addOrder(o) {
+const myOrder = (id) => db.orders.find((x) => x.id == id && x.shop_id == shopId()) || fail("err.orderNotFound");
+
+// lines: [{ item_id, qty, cost }]; cost (inbound, owner only) as for a delivery.
+export async function createOrder(type, party, lines) {
   writable();
-  if (!mine(db.items).some((i) => i.id == o.item_id)) fail("err.itemNotFound");
-  if (!(o.qty > 0)) fail("err.qtyPositive");
-  db.orders.push({
+  apply.createOrder(db, ctx(), {
     id: uid(),
-    shop_id: shopId(),
-    item_id: o.item_id,
-    type: o.type == "out" ? "out" : "in",
-    qty: +o.qty,
-    party: o.party || "",
-    status: "pending",
-    auto: false,
-    created_at: nowIso(),
+    type,
+    party,
+    lines: (lines || []).map((l) => {
+      const c = type == "in" ? deliveryCost(l.cost) : null;
+      if (c) ownerOnly();
+      return { id: uid(), item_id: l.item_id, qty: l.qty, ...(c || {}) };
+    }),
   });
   await commit();
 }
 
-export async function completeOrder(id, expiry = null, batch = "", cost = null) {
-  const o = db.orders.find((x) => x.id == id && x.shop_id == shopId()) || fail("err.orderNotFound");
-  if (o.status != "pending") fail("err.orderDone");
+export async function receiveLine(lineId, qty, expiry = null, batch = "", cost = null) {
+  const l = db.order_lines.find((x) => x.id == lineId && x.shop_id == shopId()) || fail("err.orderNotFound");
   writable();
-  apply.stockMove(
-    db,
-    { ...ctx(), ...(o.type == "in" ? costCtx(cost) : {}) },
-    o.item_id,
-    o.type == "in" ? o.qty : -o.qty,
-    "order",
-    o.type == "in" ? expiry : null,
-  );
-  if (o.type == "in" && batch) apply.setBatch(db, o.item_id, expiry || null, batch);
-  o.status = "done";
-  o.completed_at = nowIso();
+  apply.receiveLine(db, { ...ctx(), ...(myOrder(l.order_id).type == "in" ? costCtx(cost) : {}) }, { line_id: lineId, qty, expiry, batch });
   await commit();
 }
 
+export async function closeOrder(id) {
+  myOrder(id);
+  writable();
+  apply.closeOrder(db, ctx(), id);
+  await commit();
+}
+
+// Only one made by mistake: once something came in or went out, close it instead.
 export async function deleteOrder(id) {
+  const o = myOrder(id);
   writable();
   ownerOnly();
-  db.orders = db.orders.filter((o) => !(o.id == id && o.shop_id == shopId()));
+  if (o.status == "done" || db.order_lines.some((l) => l.order_id == id && +l.received > 0)) fail("err.orderReceived");
+  db.orders = db.orders.filter((x) => x !== o);
+  db.order_lines = db.order_lines.filter((l) => l.order_id != id);
   await commit();
 }
 
@@ -380,6 +388,7 @@ export async function eraseAll() {
   const keep = (x) => x.shop_id != shopId();
   db.items = db.items.filter(keep);
   db.orders = db.orders.filter(keep);
+  db.order_lines = db.order_lines.filter(keep);
   db.movements = db.movements.filter(keep);
   db.lots = db.lots.filter(keep);
   db.ulots = db.ulots.filter(keep);

@@ -1255,5 +1255,97 @@ await ok("receiving in baht: the same numbers as cost_end() in 027", () => {
   eq("cost_currency" in d.movements.at(-1), false, "no currency on a kip delivery");
 });
 
+console.log("\nOrders with several lines (029)");
+const RP = await import("../src/lib/report.js");
+await ok("auto reorder: low products become lines of one open auto order", () => {
+  const shopId = "s9",
+    d = {
+      items: [
+        { id: "a", shop_id: shopId, sku: "A", name: "Noodles", qty: 12, min_qty: 10, cost: 0 },
+        { id: "b", shop_id: shopId, sku: "B", name: "Eggs", qty: 12, min_qty: 10, cost: 0 },
+      ],
+      packs: [], lots: [], ulots: [], movements: [], sales: [], sale_lines: [], customers: [],
+      orders: [], order_lines: [],
+      settings: { [shopId]: { auto_reorder: true } },
+    };
+  AP.stockMove(d, { shopId }, "a", -4, "x"); // 8 < 10
+  AP.stockMove(d, { shopId }, "b", -4, "x");
+  AP.stockMove(d, { shopId }, "a", -1, "x"); // still low: already on the order
+  eq(d.orders.length, 1, "one auto order");
+  eq(d.orders[0].auto + " " + d.orders[0].status, "true pending", "auto, waiting");
+  eq(d.order_lines.map((l) => l.item_id + l.qty).join(), "a12,b12", "a line each (2 x 10 - 8)");
+  d.orders[0].status = "closed";
+  AP.stockMove(d, { shopId }, "a", -1, "x");
+  eq(d.orders.length, 2, "after closing, a new auto order");
+});
+await ok("only-what-changed: order lines merge and leave too", async () => {
+  const { mergeChanges } = await import("../src/data/delta.js");
+  const base = { shop: { id: "s" }, items: [], lots: [], ulots: [], movements: [], sales: [], saleLines: [], orders: [], tills: [], packs: [], packReceipts: [], customers: [] };
+  const out = mergeChanges(
+    { ...base, orderLines: [{ id: "l1", received: 0, created_at: "2026-12-01T01:00:00Z" }, { id: "l2", received: 0, created_at: "2026-12-01T02:00:00Z" }] },
+    { order_lines: [{ id: "l1", received: 30, created_at: "2026-12-01T01:00:00Z" }], deleted: [{ t: "order_lines", id: "l2" }] },
+  );
+  eq(out.orderLines.map((l) => l.id + ":" + l.received).join(), "l1:30", "received updated, deleted gone");
+});
+await ok("one order as a signed form: ordered, received, still to come, cost", () => {
+  const s = {
+    shop: { name: "Shop" },
+    user: { email: "o@x" },
+    items: [
+      { id: "a", sku: "BL", name: "Beerlao", unit: "box" },
+      { id: "b", sku: "PE", name: "Pepsi", unit: "box" },
+    ],
+    orders: [{ id: "3f2a0000-x", type: "in", party: "Lao Brewery", status: "pending", created_at: "2026-12-01T03:00:00" }],
+    orderLines: [
+      { id: "1", order_id: "3f2a0000-x", item_id: "a", qty: 50, received: 30, unit_cost: 1200 },
+      { id: "2", order_id: "3f2a0000-x", item_id: "b", qty: 20, received: 25, unit_cost: null },
+    ],
+  };
+  const o = s.orders[0],
+    R = RP.orderReport(s, o, new Date(2026, 11, 2));
+  eq(R.no, "ORD-20261201-3F2A", "order number");
+  const [g] = R.tables[0].groups;
+  eq(g.rows[0].slice(1, 7).join("|"), "BL|Beerlao|box|50|30|20", "line 1");
+  eq(g.rows[1][6], 0, "more than ordered: nothing still to come");
+  eq(g.rows[0][8] + " " + g.rows[1][8], "60000 ", "amount only where a cost was agreed");
+  eq(g.total[4] + " " + g.total[6] + " " + g.total[8], "70 20 60000", "totals");
+  eq(RP.orderStatus(s, o), "Partly received", "status");
+  const Ord = report({ ...s, movements: [], sales: [], saleLines: [], lots: [], ulots: [], packs: [] }, "Orders").tables[0].groups[0];
+  eq(Ord.rows.length + " " + Ord.rows[0][2], "2 ORD-20261201-3F2A", "the Orders report: a row per line");
+});
+await ok("an order made and received offline shows at once, and sent twice is made once", () => {
+  const shopId = "s8",
+    d = {
+      items: [{ id: "a", shop_id: shopId, sku: "A", name: "Beer", qty: 2, min_qty: 0, cost: 1000 }],
+      packs: [], lots: [], ulots: [], movements: [], sales: [], sale_lines: [], customers: [],
+      orders: [], order_lines: [], settings: { [shopId]: {} },
+    },
+    off = { shopId, short: true, at: "2026-12-01T10:00:00Z" };
+  const rec = { id: "o1", type: "in", party: "Lao Brewery", lines: [{ id: "l1", item_id: "a", qty: 50, unit_cost: 1200 }] };
+  AP.createOrder(d, off, rec);
+  AP.createOrder(d, off, rec);
+  eq(d.orders.length + " " + d.order_lines.length, "1 1", "made once");
+  eq(d.orders[0].created_at, "2026-12-01T10:00:00Z", "the device's time");
+  AP.receiveLine(d, { ...off, unitCost: 1200 }, { line_id: "l1", qty: 30, expiry: "2099-01-01", batch: "B7" });
+  eq(d.items[0].qty + " " + d.order_lines[0].received + " " + d.orders[0].status, "32 30 pending", "30 of 50 in");
+  eq(d.lots[0].batch, "B7", "batch");
+  AP.closeOrder(d, off, "o1");
+  AP.closeOrder(d, off, "o1");
+  eq(d.orders[0].status, "closed", "closed, and closing again is harmless");
+  AP.receiveLine(d, off, { line_id: "l1", qty: 5 });
+  eq(d.order_lines[0].received + " " + d.orders[0].status, "35 closed", "offline: still recorded on a closed order");
+  let refused = "";
+  try {
+    AP.receiveLine(d, { shopId }, { line_id: "l1", qty: 1 });
+  } catch (e) {
+    refused = e.code;
+  }
+  eq(refused, "err.orderClosed", "online: refused");
+  AP.createOrder(d, off, { id: "o2", type: "out", party: "Shop 2", lines: [{ id: "l2", item_id: "a", qty: 100, unit_cost: 9 }] });
+  eq(d.order_lines[1].unit_cost, null, "no cost on an outbound order");
+  AP.receiveLine(d, off, { line_id: "l2", qty: 100 });
+  eq(d.items[0].qty, -63, "offline: shipped even with too little stock shown");
+});
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
 process.exit(fails ? 1 : 0);

@@ -41,6 +41,10 @@ function friendly(e) {
   if (/read-only|row-level security|permission denied/i.test(m))
     return err(canWrite() ? "err.noPerm" : "err.readonly");
   if (/already completed/i.test(m)) return err("err.orderDone");
+  if (/order is closed/i.test(m)) return err("err.orderClosed");
+  if (/order already received/i.test(m)) return err("err.orderReceived");
+  if (/needs at least one product/i.test(m)) return err("err.orderEmpty");
+  if (/quantity must be more than zero/i.test(m)) return err("err.qtyPositive");
   const price = /no sell price:\s*(.+)$/i.exec(m);
   if (price) return err("err.noPrice", { sku: price[1] });
   if (/cash paid is less/i.test(m)) return err("err.cashShort");
@@ -113,7 +117,7 @@ export async function openShop(m) {
 
 // What the copy on the device is made of; a copy from an older app version
 // is downloaded again rather than trusted.
-const SNAP_V = 2;
+const SNAP_V = 3;
 
 // Realtime: a change by another device in this shop is a cue to fetch what
 // changed (refresh), never the whole shop. After the connection drops and
@@ -125,7 +129,7 @@ function watch() {
   const filter = `shop_id=eq.${state.shop.id}`;
   let down = false;
   channel = sb.channel("shop-" + state.shop.id);
-  for (const table of ["items", "orders", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers"])
+  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers"])
     channel.on("postgres_changes", { event: "*", schema: "public", table, filter }, () => {
       if (table == "members") return loadPeople().then(emit, () => {});
       clearTimeout(reloadTimer);
@@ -184,7 +188,7 @@ const all = (make, cap) => pageAll(make, cap, friendly);
 // movements keep a ceiling so one long-running shop can't stall every reload;
 // when it bites, state.truncated tells the UI to say so instead of quietly
 // showing a partial history.
-const CAP = { orders: 5000, movements: 10000, sales: 5000, saleLines: 20000 };
+const CAP = { orders: 5000, orderLines: 20000, movements: 10000, sales: 5000, saleLines: 20000 };
 
 export async function reload() {
   const id = state.shop.id,
@@ -193,11 +197,12 @@ export async function reload() {
   // The server's clock before reading: later changes are fetched from here
   // (refresh).
   const clock = await rpc("sync_changes", { p_shop: id, p_since: null });
-  const [items, orders, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts] =
+  const [items, orders, orderLines, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts] =
     await Promise.all([
     all(() => sel("items").order("sku")),
     // created_at alone is not unique, so id breaks ties and keeps paging stable.
     all(() => sel("orders").order("created_at", { ascending: false }).order("id"), CAP.orders),
+    all(() => sel("order_lines").order("created_at").order("id"), CAP.orderLines),
     all(
       () => sel("movements").gte("created_at", since).order("created_at", { ascending: false }).order("id"),
       CAP.movements,
@@ -217,6 +222,7 @@ export async function reload() {
   server = {
     items: items.rows,
     orders: orders.rows,
+    orderLines: orderLines.rows,
     movements: movements.rows,
     shop,
     // dated batches, and the no-date ones (019) apart, so "lots" stays dated
@@ -229,7 +235,7 @@ export async function reload() {
     packReceipts: packReceipts.rows,
     customers: customers.rows,
     settings: settings || state.settings,
-    truncated: [items, orders, movements, sales, saleLines].some((r) => r.rows.length < r.total),
+    truncated: [items, orders, orderLines, movements, sales, saleLines].some((r) => r.rows.length < r.total),
     cursor: clock?.now || null,
   };
   sentSince = [];
@@ -573,6 +579,20 @@ const SEND = {
       ...costParams(a),
     }),
   batch: (r, a) => rpc("set_lot_batch", { p_item: a.item_id, p_expiry: a.expiry, p_batch: a.batch, p_add: a.add }),
+  order: (r, a) =>
+    rpc("create_order", { p_shop: r.shop, p_id: a.id, p_type: a.type, p_party: a.party, p_lines: a.lines, p_at: r.at }),
+  recv: (r, a) =>
+    rpc("receive_order_line", {
+      p_line: a.line_id,
+      p_qty: a.qty,
+      p_expiry: a.expiry,
+      p_batch: a.batch || null,
+      ...costParams(a),
+      p_client_id: r.id,
+      p_at: r.at,
+      p_offline: r.offline,
+    }),
+  close: (r, a) => rpc("close_order", { p_order: a.order_id }),
   writeoff: (r, a) =>
     rpc("write_off_expiry", {
       p_item: a.item_id,
@@ -621,6 +641,12 @@ function applyRecord(db, r) {
     if (r.op == "writeoff") apply.writeOff(db, ctx, a.item_id, a.expiry, a.qty, a.note);
     if (r.op == "box") apply.receivePack(db, ctx, a.pack_id, a.boxes, a.expiry);
     if (r.op == "batch") apply.setBatch(db, a.item_id, a.expiry, a.batch, a.add);
+    if (r.op == "order" && !db.orders.some((o) => o.id == a.id)) {
+      apply.createOrder(db, ctx, a);
+      db.orders.find((o) => o.id == a.id).pending = true; // not on the server yet
+    }
+    if (r.op == "recv") apply.receiveLine(db, ctx, a);
+    if (r.op == "close") apply.closeOrder(db, ctx, a.order_id);
   } catch {
     // The product is gone from this copy, say. The server decides when it's sent.
   }
@@ -635,6 +661,7 @@ async function rebuild() {
   Object.assign(state, {
     items: s.items,
     orders: s.orders,
+    orderLines: s.orderLines || [],
     movements: s.movements,
     lots: (s.lots || []).filter((l) => l.expiry),
     ulots: [...(s.ulots || []), ...(s.lots || []).filter((l) => !l.expiry)],
@@ -660,11 +687,13 @@ async function rebuild() {
       sales: state.sales,
       sale_lines: state.saleLines,
       orders: state.orders,
+      order_lines: state.orderLines,
       settings: { [state.shop.id]: state.settings },
     };
   for (const r of [...sentSince, ...queue]) applyRecord(db, r);
   const newest = (a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
   state.sales.sort(newest);
+  state.orders.sort(newest);
   state.movements.sort(newest);
   state.lots.sort((a, b) => (a.expiry < b.expiry ? -1 : 1));
   state.pending = queue.length;
@@ -797,21 +826,47 @@ export async function importItems(list) {
   return rows.length;
 }
 
-// ---------- orders ----------
+// ---------- orders (029: several products, received in parts) ----------
+//
+// Making, receiving and closing an order go through the queue like a sale:
+// with no internet they are kept on this device, show at once (apply.js) and
+// are sent when it is back. The device makes the order's and lines' ids, so
+// an order made offline can be received offline before the server has it.
 
-export const addOrder = (o) => write(sb.from("orders").insert({ ...o, shop_id: state.shop.id }));
-// expiry: the date on goods received by an inbound order (013_order_expiry.sql).
-// batch: the batch / production number on those goods (016), kept with the date.
-// cost: what one unit cost (026/027).
-export async function completeOrder(id, expiry = null, batch = "", cost = null) {
-  const o = state.orders.find((x) => x.id == id),
-    c = o?.type == "in" ? costArg(cost) : {};
-  const args = { p_order: id, p_expiry: expiry || null, ...costParams(c) };
-  if (!(batch && o)) return write(sb.rpc("complete_order", args));
-  await must(sb.rpc("complete_order", args));
-  await write(sb.rpc("set_lot_batch", { p_item: o.item_id, p_expiry: expiry || null, p_batch: batch, p_add: true }));
+// lines: [{ item_id, qty, cost }]. cost (inbound, owner only) is what one unit
+// was agreed at, as for a delivery: a kip amount or { currency, amount, rate }.
+export async function createOrder(type, party, lines) {
+  const args = {
+    id: crypto.randomUUID(),
+    type: type == "out" ? "out" : "in",
+    party: String(party || "").trim(),
+    lines: (lines || []).map((l) => ({ id: crypto.randomUUID(), item_id: l.item_id, qty: +l.qty, ...(type == "in" ? costArg(l.cost) : {}) })),
+  };
+  // Checked here first, so a mistake shows at once, offline too.
+  apply.createOrder({ items: state.items, orders: [], order_lines: [] }, { shopId: state.shop.id }, args);
+  await queued("order", args, args.id);
 }
-export const deleteOrder = (id) => write(sb.from("orders").delete().eq("id", id));
+// Receives (inbound) or ships (outbound) qty of one line. expiry and batch:
+// the date and batch no. on the goods (013, 016); cost: what one unit cost
+// (026/027), averaged into the product's cost over qty.
+export async function receiveLine(lineId, qty, expiry = null, batch = "", cost = null) {
+  const l = state.orderLines.find((x) => x.id == lineId) || fail("err.orderNotFound"),
+    o = state.orders.find((x) => x.id == l.order_id) || fail("err.orderNotFound");
+  if (o.status == "closed") fail("err.orderClosed");
+  if (o.status != "pending") fail("err.orderDone");
+  if (!(+qty > 0 && +qty < 1e12)) fail("err.qtyPositive");
+  await queued("recv", {
+    line_id: l.id,
+    order_id: o.id,
+    item_id: l.item_id,
+    qty: +qty,
+    expiry: expiry || null,
+    batch: String(batch ?? "").trim(),
+    ...(o.type == "in" ? costArg(cost) : {}),
+  });
+}
+export const closeOrder = (id) => queued("close", { order_id: id });
+export const deleteOrder = (id) => write(sb.rpc("delete_order", { p_order: id }));
 
 // ---------- settings / danger zone ----------
 

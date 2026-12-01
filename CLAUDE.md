@@ -71,7 +71,7 @@ Till and stock app for small shops in Laos: products, stock, barcode scanning, s
 - `src/views/*.js`: one file per screen
 - `src/data/`: `store.js` picks `remote.js` (Supabase) or `local.js` (demo); both enforce the same rules
 - `src/i18n/en.js`, `lo.js`: all interface text
-- `supabase/migrations/`: numbered SQL files (001 to 028 so far); add a new file, never edit an applied one. When a function gains arguments, add a new version beside the old one so phones still on the older app keep working, and make the app always call the newest one. Once every device runs that app, close the old version to `authenticated` in a later migration (revoke, don't drop: the new version may call it), as 028 does
+- `supabase/migrations/`: numbered SQL files (001 to 029 so far); add a new file, never edit an applied one. When a function gains arguments, add a new version beside the old one so phones still on the older app keep working, and make the app always call the newest one. Once every device runs that app, close the old version to `authenticated` in a later migration (revoke, don't drop: the new version may call it), as 028 does
 - `scripts/`: tests, i18n check, backups
 
 ### Deploys (Cloudflare builds from GitHub on every push to `master`)
@@ -86,7 +86,7 @@ Till and stock app for small shops in Laos: products, stock, barcode scanning, s
 - Never hardcode interface text: add a key to both `en.js` and `lo.js` and use `t("key")` / `tn("key", n)`
 - Escape user data with `E()` before putting it into HTML
 - Buttons use `data-act="name"`, inputs `data-input="name"`; no inline `onclick`
-- Stock changes only through the stock functions (`adjust`, `saveItem`, `completeOrder` / the SQL functions), never by editing `qty` directly
+- Stock changes only through the stock functions (`adjust`, `saveItem`, `receiveLine` / the SQL functions), never by editing `qty` directly
 - Errors carry an i18n key, not a sentence: `fail("err.key", {...})`, shown with `errText(e)`
 - Source files use CRLF line endings; keep them. `sed -i` can turn them into LF
 - Money is kept in kip (LAK). A cost in baht, dollars or yuan is converted at the shop's exchange rate (`settings.rates.bcel`; the screens never name a bank), falling back to the internet rate
