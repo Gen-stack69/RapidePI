@@ -91,6 +91,9 @@ Till and stock app for small shops in Laos: products, stock, barcode scanning, s
 - Source files use CRLF line endings; keep them. `sed -i` can turn them into LF
 - Money is kept in kip (LAK). A cost in baht, dollars or yuan is converted at the shop's exchange rate (`settings.rates.bcel`; the screens never name a bank), falling back to the internet rate
 - Run `npm test` and `npm run build` before calling work done; check screen changes in the demo (`npx vite --mode demo`) at PC and phone size, in English and Lao
+- Live data comes from Supabase Realtime (`watch()` in `src/data/remote.js`), never from asking the server on a timer. Timers are only for the clock, the app-update check, resending queued offline work while something waits, and the camera scan loop
+- No fallbacks for older databases or older app versions in app code: before adding one, check the live migration level (read-only, anon key). When a change replaces something, replace it and delete the old path in the same change; don't build a new version on top of the old one
+- Keep a fallback only when it serves people, not old code: offline work, the internet exchange rate when the shop has none, print/browser quirks. Say why in a comment
 
 ## Working with the owner
 
