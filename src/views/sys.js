@@ -163,10 +163,9 @@ function prices(s) {
   }${own}> ${t("sys.sellExpired")}</label><p class="mut">${t("sys.sellExpiredNote")}</p></div>`;
 }
 
-// The shop's exchange rates: BCEL's sell rate, kip per 1 baht / dollar / yuan,
+// The shop's exchange rates, kip per 1 baht / dollar / yuan,
 // which costs in another currency, deliveries and the dashboard use. Empty:
 // today's internet rate (shown as the placeholder). The owner's to change.
-export const BCEL_URL = "https://www.bcel.com.la/bcel/exchange-rate.html";
 function rates() {
   const own = !isOwner() ? " disabled" : "",
     r = shopRates(),
@@ -182,7 +181,7 @@ function rates() {
     old ? `<p class="warn">${t("sys.ratesOld")}</p>` : ""
   }<p class="mut">${t("sys.ratesEmpty")}</p><div class="row mt">${
     own ? "" : `<button class="b" data-act="saveRates">${t("btn.save")}</button>`
-  }<a class="btn g" href="${BCEL_URL}" target="_blank" rel="noopener">${t("sys.ratesOpen")}</a></div></div>`;
+  }</div></div>`;
 }
 
 export default function sys(s) {

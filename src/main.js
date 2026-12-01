@@ -665,7 +665,7 @@ async function countPack(packId) {
 // only (costs are the owner's); filled in with today's cost, so leaving it
 // changes nothing. A different cost makes the product's cost the average.
 // In baht, dollars or yuan too (027): the currency the product's cost is kept
-// in comes first, at the shop's rate (BCEL sell), which can be changed for
+// in comes first, at the shop's rate, which can be changed for
 // this delivery.
 const itCur = (it) => (["THB", "USD", "CNY"].includes(it.cost_currency) ? it.cost_currency : "LAK");
 const costIn = (it, cur) => (cur == itCur(it) && cur != "LAK" ? +it.cost_orig : Math.round((+it.cost / kipPer(cur)) * 100) / 100) || "";
@@ -683,7 +683,7 @@ const costField = (it) =>
         { k: "cost_rate", label: t("f.recvRate"), type: "number", value: kipPer(itCur(it)), hint: rateHint(itCur(it)) || " " },
       ]
     : [];
-/** "฿1 = ₭678.40 · $1 = ₭22,690 · ¥1 = ₭3,414 (BCEL sell, 27/11/2026)". */
+/** "฿1 = ₭678.40 · $1 = ₭22,690 · ¥1 = ₭3,414 (exchange rate of 27/11/2026)". */
 function ratesLine() {
   const at = rateInfo("THB").source == "bcel" ? rateInfo("THB").at : null;
   return (
@@ -693,7 +693,7 @@ function ratesLine() {
     ")"
   );
 }
-/** "BCEL sell rate of 27/11/2026", or "today's internet rate". */
+/** "exchange rate of 27/11/2026", or "today's internet rate". */
 function rateHint(cur) {
   if (cur == "LAK") return "";
   const r = rateInfo(cur);
