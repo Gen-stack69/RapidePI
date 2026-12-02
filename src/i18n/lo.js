@@ -406,6 +406,8 @@ export default {
   "rc.no": "ໃບບິນ #{n}",
   "rc.void": "*** ຍົກເລີກແລ້ວ ***",
   "rc.thanks": "ຂອບໃຈ",
+  "rc.paper": "ເຈ້ຍໃບບິນ",
+  "rc.mm": "{n} ມມ",
   "dash.sales": "ຍອດຂາຍມື້ນີ້",
   "dash.sales.sub": "{n} ບິນ",
   "dash.expiring": "ໃກ້ໝົດ / ໝົດອາຍຸ",

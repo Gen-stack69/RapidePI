@@ -13,6 +13,7 @@ import { readTable, guessKind, guessColumns, build, KINDS } from "./lib/importer
 import { exportSet, exportZip, exportOrder } from "./lib/export.js";
 import { toCome } from "./lib/report.js";
 import { toCsv } from "./lib/csv.js";
+import { setPaper } from "./lib/receipt.js";
 import * as store from "./data/store.js";
 import { state, canWrite, isOwner, isCashier, cashierUi, CASHIER_SITE, CASHIER_URL } from "./data/store.js";
 import { PRICE_KEYS, waitingBoxes, packRow, importPlan } from "./data/fields.js";
@@ -94,7 +95,7 @@ const N = [
 const CASHIER_VIEWS = ["pos", "inv", "scan", "sys"];
 const CASHIER_ACTS = new Set([
   ...["posAdd", "posInc", "posDec", "posDel", "posCut", "posClear", "posMethod", "posQrBig", "posQuick"],
-  ...["posCharge", "posReceipt", "posPrint", "posCam", "closeDlg"],
+  ...["posCharge", "posReceipt", "posPrint", "rcptPaper", "posCam", "closeDlg"],
   ...["invBatches", "quickScan", "scanView", "camOn", "camOff", "syncNow", "retryFailed"],
   ...["switchShop", "registerTill", "signOut", "lang", "theme", "install", "top"],
 ]);
@@ -1296,6 +1297,10 @@ const A = {
   },
   posReceipt: (el) => till.showReceipt(el.dataset.id),
   posPrint: (el) => till.printSale(el.dataset.id),
+  rcptPaper: (el) => {
+    setPaper(el.dataset.p);
+    till.showReceipt(el.dataset.id);
+  },
   posVoid: (el) => till.voidIt(el.dataset.id),
   // The till reads one aimed code at a time, so a barcode in the background
   // is never rung up by mistake.

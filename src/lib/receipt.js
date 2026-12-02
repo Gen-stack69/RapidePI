@@ -1,5 +1,6 @@
-// One receipt, shown on screen and printed. The print copy is sized for an
-// 80 mm receipt printer and still reads fine on A4.
+// One receipt, shown on screen and printed. The print copy fits a 58 mm or an
+// 80 mm receipt printer (chosen on the receipt, remembered on this device,
+// since each till may have its own printer) and still reads fine on A4.
 import { $, E, fmt, num, dt } from "./util.js";
 import { t } from "../i18n/index.js";
 import { saleNo } from "../data/apply.js";
@@ -12,9 +13,25 @@ export const batchText = (list) =>
     : list.length == 1
       ? list[0][0] || ""
       : list.map(([b, n]) => `${b || t("rc.noBatch")} ×${num(n)}`).join(", ");
+// The paper this device prints on: "58" or "80". Only a convenience, so a
+// browser that keeps nothing (private window) just prints on 80 mm.
+const PAPER = "receiptPaper";
+export function paper() {
+  try {
+    return localStorage[PAPER] == "58" ? "58" : "80";
+  } catch {
+    return "80";
+  }
+}
+export function setPaper(p) {
+  try {
+    localStorage[PAPER] = p == "58" ? "58" : "80";
+  } catch {}
+}
+
 export function receiptHtml(shop, sale, lines, batches = new Map()) {
   const row = (a, b, cls = "") => `<tr class="${cls}"><td>${a}</td><td>${b}</td></tr>`;
-  return `<div class="receipt"><h4>${E(shop.name)}</h4><p class="c">${t("rc.no", { n: saleNo(sale) })}<br>${dt(
+  return `<div class="receipt p${paper()}"><h4>${E(shop.name)}</h4><p class="c">${t("rc.no", { n: saleNo(sale) })}<br>${dt(
     sale.created_at,
   )}</p>${
     sale.status == "void" ? `<p class="c void">${t("rc.void")}</p>` : ""

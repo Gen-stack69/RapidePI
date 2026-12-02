@@ -1250,6 +1250,10 @@ table.cart td {
 .receipt td:last-child {
   text-align: right;
 }
+/* A product name has the whole row: it reads from the left even when it wraps. */
+.receipt td[colspan] {
+  text-align: left;
+}
 .receipt tr.sub td {
   padding-bottom: 6px;
 }
@@ -1264,6 +1268,25 @@ table.cart td {
 .receipt .void {
   font-weight: 700;
   letter-spacing: 1px;
+}
+/* 58 mm paper: the preview is as narrow as the printout. */
+.receipt.p58 {
+  max-width: 230px;
+  font-size: 12px;
+}
+.receipt.p58 table {
+  font-size: 12px;
+}
+/* The paper switch under the receipt, as wide as the receipt. */
+.receipt + .seg {
+  max-width: 320px;
+  margin: 10px auto 0;
+}
+.receipt.p58 + .seg {
+  max-width: 230px;
+}
+.receipt + .seg > button {
+  flex: 1 1 0;
 }
 #print {
   display: none;
@@ -1288,13 +1311,27 @@ table.cart td {
     display: block;
     background: #fff;
   }
+  /* 80 mm paper prints 72 mm wide, 58 mm paper 48 mm. */
   body.printing .receipt {
     max-width: 72mm;
     padding: 0;
     font-size: 12px;
   }
+  body.printing .receipt.p58 {
+    max-width: 48mm;
+    font-size: 10.5px;
+  }
+  body.printing .receipt.p58 table {
+    font-size: 10.5px;
+  }
+  body.printing .receipt.p58 h4 {
+    font-size: 13px;
+  }
+  body.printing .receipt.p58 .big td {
+    font-size: 13px;
+  }
   @page {
-    margin: 4mm;
+    margin: 2mm;
   }
   /* A printed report, laid out like a warehouse form (lib/report.js): A4
      sideways, black on white, numbered rows, totals, signatures. */
