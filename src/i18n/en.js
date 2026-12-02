@@ -405,6 +405,8 @@ export default {
   "rc.no": "Receipt #{n}",
   "rc.void": "*** VOIDED ***",
   "rc.thanks": "Thank you",
+  "rc.paper": "Receipt paper",
+  "rc.mm": "{n} mm",
   "dash.sales": "SALES TODAY",
   "dash.sales.sub": "{n} receipts",
   "dash.expiring": "EXPIRING / EXPIRED",

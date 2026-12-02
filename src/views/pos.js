@@ -7,7 +7,7 @@ import { t, tn, fTime } from "../i18n/index.js";
 import * as store from "../data/store.js";
 import { state, isOwner, canWrite, cashierUi } from "../data/store.js";
 import { lookupCode, status } from "../lib/expiry.js";
-import { receiptHtml, printReceipt } from "../lib/receipt.js";
+import { receiptHtml, printReceipt, paper } from "../lib/receipt.js";
 import { isQr } from "../lib/camera.js";
 import { linePrice, priceOf, vatOf, saleNo, saleBatchQty, expiredQty } from "../data/apply.js";
 import { today } from "../lib/expiry.js";
@@ -320,7 +320,10 @@ export function showReceipt(cid) {
     lines = state.saleLines.filter((l) => l.sale_id == sale.id),
     html = receiptHtml(state.shop, sale, lines, saleBatchQty(state.movements, sale.id)),
     dlg = $("#dlg");
-  dlg.innerHTML = `${html}<div class="row mt"><button class="b" data-act="posPrint" data-id="${E(id)}">${t(
+  const p = paper(),
+    size = (n) =>
+      `<button type="button" class="g${p == n ? " on" : ""}" data-act="rcptPaper" data-p="${n}" data-id="${E(id)}" aria-pressed="${p == n}">${t("rc.mm", { n })}</button>`;
+  dlg.innerHTML = `${html}<div class="row seg" role="group" aria-label="${E(t("rc.paper"))}">${size("58")}${size("80")}</div><div class="row mt"><button class="b" data-act="posPrint" data-id="${E(id)}">${t(
     "pos.print",
   )}</button><button class="g" data-act="closeDlg">${t(sale.status == "void" ? "btn.close" : "pos.next")}</button></div>`;
   dlg.showModal();

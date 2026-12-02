@@ -6,6 +6,7 @@ import { backupDate, toKeep } from "./lib/retention.mjs";
 import { report, reportSheet, dataSheet } from "../src/lib/report.js";
 import { xlsxBlob } from "../src/lib/xlsxw.js";
 import { readTable } from "../src/lib/importer.js";
+import { receiptHtml, setPaper } from "../src/lib/receipt.js";
 
 let fails = 0;
 const ok = async (name, fn) => {
@@ -1052,6 +1053,21 @@ await ok("reasons: checked as the database checks them (= 025)", async () => {
   eq(bad("remove", { code: "wrong_item" }), true, "a void reason for a removal");
   eq(bad("void", { code: "damaged" }), true, "a removal reason for a void");
   eq(checkReason("remove", { code: "damaged" }).code, "damaged", "fine");
+});
+
+await ok("a receipt prints on 58 mm or 80 mm paper, remembered on this device", () => {
+  const had = globalThis.localStorage;
+  globalThis.localStorage = {};
+  try {
+    const r = () => receiptHtml({ name: "Shop" }, { receipt_no: 1, created_at: "2026-12-02T10:00:00Z", subtotal: 0, discount: 0, total: 0, paid: 0, method: "cash" }, []);
+    eq(r().includes('class="receipt p80"'), true, "80 mm when nothing was chosen");
+    setPaper("58");
+    eq(r().includes('class="receipt p58"'), true, "58 mm once chosen");
+    setPaper("80");
+    eq(r().includes('class="receipt p80"'), true, "back to 80 mm");
+  } finally {
+    globalThis.localStorage = had;
+  }
 });
 
 // ---------- Batch C ----------
