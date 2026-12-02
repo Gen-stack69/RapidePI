@@ -19,7 +19,7 @@ A demo-mode build (no server; data stays in each visitor's browser) is also publ
 ## First-time setup
 
 1. Create a free project at https://supabase.com (region: Singapore is closest to Laos).
-2. In the Supabase dashboard open **SQL Editor**, paste the whole of `supabase/migrations/001_schema.sql` and run it, then do the same with `002_pos.sql` (the till, expiry dates and product kinds) and `003_offline.sql` (selling with no internet), and so on up to the highest number (today `029_order_lines.sql`). Run each file once, in order; a project that already has some only needs the ones after. Never edit a file that has already been run: put a change in a new numbered file.
+2. In the Supabase dashboard open **SQL Editor**, paste the whole of `supabase/migrations/001_schema.sql` and run it, then do the same with `002_pos.sql` (the till, expiry dates and product kinds) and `003_offline.sql` (selling with no internet), and so on up to the highest number (today `030_close_old_orders.sql`). Run each file once, in order; a project that already has some only needs the ones after. Never edit a file that has already been run: put a change in a new numbered file.
 3. **Project Settings → API**: copy the Project URL and the `anon` public key.
 4. Copy `.env.example` to `.env` and paste both values in.
 5. `npm install`, then `npm run dev` and open http://localhost:5173.

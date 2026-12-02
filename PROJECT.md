@@ -73,7 +73,7 @@ The app picks its backend automatically in `src/data/store.js`:
 ### Switching to Supabase
 
 1. Create a free project at https://supabase.com (Singapore region is closest to Laos).
-2. Open **SQL Editor** and run every file in `supabase/migrations/` in number order (`001_schema.sql` to `029_order_lines.sql` today). An existing project runs only the files it doesn't have yet; until it does, newer features fail with errors like "column does not exist" or "function does not exist". Never change a file that has already been run: add a new numbered file instead.
+2. Open **SQL Editor** and run every file in `supabase/migrations/` in number order (`001_schema.sql` to `030_close_old_orders.sql` today). An existing project runs only the files it doesn't have yet; until it does, newer features fail with errors like "column does not exist" or "function does not exist". Never change a file that has already been run: add a new numbered file instead.
 3. In **Project Settings → API**, copy the Project URL and the `anon` key.
 4. Copy `.env.example` to `.env` and paste both values in.
 5. Restart `npm run dev`.
@@ -168,7 +168,7 @@ src/lib/receipt.js         Receipt HTML and printing
 src/i18n/{en,lo,index}.js  All interface text + the t() lookup
 supabase/migrations/001_schema.sql   Tables, row-level security, stock functions
 supabase/migrations/002_pos.sql      Product kind, expiry lots, sales, receipts, void, write-off
-supabase/migrations/003…029          Later changes, one numbered file each (section 7)
+supabase/migrations/003…030          Later changes, one numbered file each (section 7)
 scripts/test-db.mjs        Database tests (PGlite)
 scripts/test-units.mjs     Front-end unit tests
 scripts/check-i18n.mjs     Translation completeness + hardcoded-text check
@@ -230,7 +230,7 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 
 **Receiving boxes (`010_receive_packs.sql`).** Stock stays counted in single units; a box is always a pack of its product. `packs.size` may be null ("not counted yet"), and the `packs_count_before_price` check means such a pack has no price, so it can't be sold by the box. Staff may now add packs and change unpriced ones; the `packs_price_guard` trigger keeps prices, and any priced pack, the owner's. `packs.size` is no longer writable directly: `set_pack_size(pack, size, fix_boxes)` sets it, moves every waiting box into stock (boxes × size, at its expiry date, note `box counted`), and can correct `fix_boxes` already received at the old count in one movement (`box count fixed`). `receive_pack(pack, boxes, expiry, client_id, at, offline)` receives boxes, queued and resent safely like `adjust_stock`: counted boxes go into stock (note `box`), uncounted ones wait. Each delivery is a row in `pack_receipts` (size null = waiting), which the app reads to show waiting boxes and to suggest how many boxes a count correction covers. `apply.js` mirrors both functions for offline and demo. Covered by 20 database checks and 5 unit checks.
 
-**Later migrations (012–029):**
+**Later migrations (012–030):**
 
 | File | What it does |
 |---|---|
@@ -247,7 +247,8 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 | `026_receive_cost.sql` | Receiving stock at a cost averages the product’s cost (weighted average) |
 | `027_receive_currency.sql` | A delivery’s cost in baht, dollars or yuan, with its exchange rate |
 | `028_old_signatures.sql` | Old versions of the stock functions closed to the app; only the newest can be called |
-| `029_order_lines.sql` | Orders with several products (`order_lines`), received in parts, closed early; auto-reorder fills one open auto order. Orders from before became one line each. Two bridge triggers keep an app from before 029 working until a later migration closes that way |
+| `029_order_lines.sql` | Orders with several products (`order_lines`), received in parts, closed early; auto-reorder fills one open auto order. Orders from before became one line each. Two bridge triggers kept an app from before 029 working until 030 |
+| `030_close_old_orders.sql` | The old one-product order way closed: the old `complete_order` and direct insert / delete on orders taken from the app, the bridge triggers dropped |
 
 **Staff (`005_staff.sql`).** Each cashier has their own login. The owner taps “Add a cashier” in Shop & backup and gets a one-time code (8 characters, 24 hours, at most 10 open per shop). The cashier creates an account and, on the screen that would otherwise create a shop, types the code under “Join a shop”; they join as staff. The owner's Staff card lists everyone with their email and can cancel codes or remove a cashier (whose till is then retired separately). The `invites` table is reachable only through the functions. Covered by 15 database checks.
 
@@ -327,7 +328,7 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 
 ## 10. Next steps
 
-1. **Check the live database is up to date:** every migration up to `029_order_lines.sql` must be applied on the Supabase project, or the workers.dev sites will fail on newer features.
+1. **Check the live database is up to date:** every migration up to `030_close_old_orders.sql` must be applied on the Supabase project, or the workers.dev sites will fail on newer features.
 2. **Phone test:** on a cheap Android and an iPhone, scan real products at odd angles, read real expiry labels, and sell offline on two phones at once (airplane mode, sell, reconnect, compare with the cash count). The numbers in section 5 are from a PC.
 3. **Get the first pilot shops** (the plan's week 1–3 sales work): interview shop owners in Vientiane and set up 3–5 shops for free, in person.
 4. **Before real shop data:** off-machine backups, a staging Supabase project for migrations, and Sentry error tracking.

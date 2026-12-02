@@ -887,7 +887,7 @@ const A = {
   async linkBox(el) {
     const scanned = el.dataset.scan || "";
     if (!(await packForm(el.dataset.item || null, null, el.dataset.code || ""))) return;
-    if (scanned && view == "scan" && $("#mode")?.value != "look") await scanner.again(scanned);
+    if (scanned && view == "scan" && $("#mode")?.value != "look") await scanner.onScan(scanned);
   },
   async lotPrice(el) {
     if (!needWrite()) return;

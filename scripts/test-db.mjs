@@ -1760,5 +1760,42 @@ await ok("what the app queues for orders (remote.js SEND) names exactly the func
   }
 });
 
+// ---------- 030: the old one-product order way is closed ----------
+console.log("\nOld order way closed (030)");
+await applyMigration(db, "030_close_old_orders.sql");
+await rejects("the old complete_order is closed", async () => {
+  const o = await createOrder(R1, "in", [{ item_id: oItem3, qty: 1 }]);
+  await as(R1, "select complete_order($1, null::date, null::numeric, null::text, null::numeric, null::numeric)", [o]);
+});
+await rejects("an order cannot be made directly", async () =>
+  as(R1, "insert into orders (shop_id, item_id, type, qty) values ($1, $2, 'in', 3)", [shopR, oItem3]));
+await rejects("an order cannot be deleted directly", async () =>
+  as(R1, "delete from orders where id = $1", [await createOrder(R1, "in", [{ item_id: oItem3, qty: 1 }])]));
+await ok("the bridges are gone", async () => {
+  eq((await one(R1, "select count(*) n from pg_trigger where tgname in ('orders_bridge_insert', 'orders_bridge_done')")).n, 0, "triggers");
+  eq((await one(R1, "select count(*) n from pg_proc where proname in ('order_bridge_insert', 'order_bridge_done')")).n, 0, "functions");
+});
+await ok("orders still work: make, receive part, close, delete", async () => {
+  const o = await createOrder(R1, "in", [{ item_id: oItem3, qty: 5 }]);
+  const before = await stockOf(oItem3);
+  await recvLine(R1, (await lineOf(o, oItem3)).id, 2);
+  eq(await stockOf(oItem3), before + 2, "received 2");
+  eq(await statusOf(o), "pending", "partly received, still waiting");
+  await as(R1, "select close_order($1)", [o]);
+  eq(await statusOf(o), "closed", "closed");
+  const d = await createOrder(R1, "in", [{ item_id: oItem3, qty: 1 }]);
+  await as(R1, "select delete_order($1)", [d]);
+  eq((await one(R1, "select count(*) n from orders where id = $1", [d])).n, 0, "deleted");
+});
+await ok("orders from before keep their lines", async () =>
+  eq((await one(R1, "select count(*) n from orders o where o.shop_id = $1 and not exists (select 1 from order_lines l where l.order_id = o.id)", [shopR])).n, 0, "orders without a line"));
+await ok("auto reorder still fills the auto order", async () => {
+  const p = (await one(R1, "insert into items (shop_id, sku, name, price, min_qty) values ($1, 'AU-3', 'Rice', 100, 10) returning id", [shopR])).id;
+  await newAdjust(R1, p, 12, "manual", "au-in-0003");
+  await one(R2, "select create_sale($1, $2, $3::jsonb, 0, 'cash', 1e9, null, $4) id", [shopR, "au-sale-0004", JSON.stringify([{ item_id: p, qty: 4 }]), tillR]);
+  const r = await one(R1, "select count(*) n from order_lines l join orders o on o.id = l.order_id where l.item_id = $1 and o.auto and o.status = 'pending'", [p]);
+  eq(r.n, 1, "line on the auto order");
+});
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

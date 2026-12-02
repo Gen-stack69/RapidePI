@@ -5,9 +5,7 @@ import { state, cashierUi } from "./data/store.js";
 import * as camera from "./lib/camera.js";
 import { lookupCode, parseTyped, status } from "./lib/expiry.js";
 
-let last = "",
-  lt = 0,
-  expFor = null; // the product the date in the scanner's expiry box was entered for
+let expFor = null; // the product the date in the scanner's expiry box was entered for
 
 export const active = camera.active;
 
@@ -93,12 +91,14 @@ const dialogClosed = () =>
     d.addEventListener("close", () => setTimeout(res), { once: true });
   });
 
+//
+// Every scan counts, also the same code twice in a row: a USB scanner reads
+// one box per press, so 5 boxes of one product are 5 scans. The camera itself
+// reports a code again only after it has left view (camera.js), so a box held
+// in front of it still counts once.
 export function onScan(c, format) {
   c = String(c).trim();
-  const n = Date.now();
-  if (!c || (c == last && n - lt < 2500)) return queue;
-  last = c;
-  lt = n;
+  if (!c) return queue;
   navigator.vibrate?.(90);
   // Say so when a code has to wait behind another one or behind an open
   // dialog, so nobody scans it a second time.
@@ -167,12 +167,6 @@ async function pickPack(it, pack, code) {
   if (!f) return undefined;
   chosen.set(it.id, f.pack);
   return packs.find((p) => p.id == f.pack) || null;
-}
-
-/** Scan a code again after its box was linked, so it is received now. */
-export function again(code) {
-  last = "";
-  return onScan(code);
 }
 
 async function handle(c, format) {
