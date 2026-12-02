@@ -388,6 +388,7 @@ const BUILD = {
         col("name"),
         col("in", "n"),
         col("out", "n"),
+        col("party"),
         col("unitCost", "m"),
         col("costOrig"),
         col("note"),
@@ -401,6 +402,7 @@ const BUILD = {
           bySku.get(m.sku)?.name || "",
           inQ(m) || "",
           outQ(m) || "",
+          m.party || "",
           m.unit_cost != null ? +m.unit_cost : "",
           // "฿4 × 750": what was paid in another currency, and at what rate (027).
           m.cost_currency ? `${{ THB: "฿", USD: "$", CNY: "¥" }[m.cost_currency] || m.cost_currency}${+m.cost_orig} × ${+m.cost_rate}` : "",

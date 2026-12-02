@@ -384,7 +384,7 @@ export async function saveItem(id, f) {
   const note = id ? "edit" : "initial";
   // Stock going up may carry an expiry date, which set_stock has no room for.
   if (qty > cur) {
-    await must(sb.rpc("adjust_stock", { p_item: itemId, p_delta: qty - cur, p_note: note, p_expiry: f.expiry || null }));
+    await must(sb.rpc("adjust_stock", stockParams(itemId, qty - cur, note, f.expiry)));
     if (f.batch?.trim())
       await must(sb.rpc("set_lot_batch", { p_item: itemId, p_expiry: f.expiry || null, p_batch: f.batch.trim(), p_add: true }));
   } else if (qty < cur) await must(sb.rpc("set_stock", { p_item: itemId, p_qty: qty, p_note: note }));
@@ -465,22 +465,39 @@ const costParams = (a) => ({
 });
 // The same for a reason (025): a call without one is refused where one is needed.
 const reasonParams = (a) => ({ p_reason: a.reason ?? null, p_reason_text: a.reason_text ?? null });
-export function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null) {
+// Stock added straight away (product saved, products imported): every argument
+// of the newest adjust_stock (031), since the older versions are closed (028).
+const stockParams = (item, delta, note, expiry) => ({
+  p_item: item,
+  p_delta: delta,
+  p_note: note,
+  p_expiry: expiry || null,
+  p_client_id: crypto.randomUUID(), // each change its own, so it is never taken for a resend
+  p_at: null,
+  p_offline: false,
+  ...reasonParams({}),
+  ...costParams({}),
+  p_party: "",
+});
+// Who the goods came from or went to (031), as typed on the Scan page.
+const partyOf = (party) => String(party || "").trim().slice(0, 200);
+export function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null, party = "") {
   const r = (delta < 0 && note == "manual") || reason ? checkReason("remove", reason) : null;
   return queued("adjust", {
     item_id: id,
     delta,
     note,
     expiry: expiry || null,
+    party: partyOf(party),
     ...(r ? { reason: r.code, reason_text: r.text } : {}),
     ...(delta > 0 ? costArg(cost) : {}),
   });
 }
 
 /** Boxes of a pack arrive: counted ones go into stock, others wait (receive_pack). */
-export function receivePack(packId, boxes, expiry = null, cost = null) {
+export function receivePack(packId, boxes, expiry = null, cost = null, party = "") {
   const p = state.packs.find((x) => x.id == packId) || fail("err.packNotFound");
-  return queued("box", { pack_id: p.id, item_id: p.item_id, boxes: +boxes, expiry: expiry || null, ...costArg(cost) });
+  return queued("box", { pack_id: p.id, item_id: p.item_id, boxes: +boxes, expiry: expiry || null, party: partyOf(party), ...costArg(cost) });
 }
 
 /** The batch / production number of the stock of one date (016). add: put
@@ -567,6 +584,7 @@ const SEND = {
       p_offline: r.offline,
       ...reasonParams(a),
       ...costParams(a),
+      p_party: a.party ?? "",
     }),
   box: (r, a) =>
     rpc("receive_pack", {
@@ -577,6 +595,7 @@ const SEND = {
       p_at: r.at,
       p_offline: r.offline,
       ...costParams(a),
+      p_party: a.party ?? "",
     }),
   batch: (r, a) => rpc("set_lot_batch", { p_item: a.item_id, p_expiry: a.expiry, p_batch: a.batch, p_add: a.add }),
   order: (r, a) =>
@@ -637,9 +656,9 @@ function applyRecord(db, r) {
       const s = db.sales.find((x) => x.client_id == a.sale_client_id);
       if (s) apply.voidSale(db, ctx, s);
     }
-    if (r.op == "adjust") apply.stockMove(db, ctx, a.item_id, a.delta, a.note, a.expiry);
+    if (r.op == "adjust") apply.stockMove(db, { ...ctx, party: a.party }, a.item_id, a.delta, a.note, a.expiry);
     if (r.op == "writeoff") apply.writeOff(db, ctx, a.item_id, a.expiry, a.qty, a.note);
-    if (r.op == "box") apply.receivePack(db, ctx, a.pack_id, a.boxes, a.expiry);
+    if (r.op == "box") apply.receivePack(db, { ...ctx, party: a.party }, a.pack_id, a.boxes, a.expiry);
     if (r.op == "batch") apply.setBatch(db, a.item_id, a.expiry, a.batch, a.add);
     if (r.op == "order" && !db.orders.some((o) => o.id == a.id)) {
       apply.createOrder(db, ctx, a);
@@ -820,7 +839,7 @@ export async function importItems(list) {
   for (const r of rows) {
     const x = fresh.find((y) => y.sku == r.sku);
     if (x?.qty > 0)
-      await must(sb.rpc("adjust_stock", { p_item: r.id, p_delta: x.qty, p_note: "import", p_expiry: x.expiry || null }));
+      await must(sb.rpc("adjust_stock", stockParams(r.id, x.qty, "import", x.expiry)));
   }
   await refresh();
   return rows.length;

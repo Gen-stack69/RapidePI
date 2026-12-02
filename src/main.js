@@ -1436,7 +1436,11 @@ function switchLang(l) {
 
 // The scanner's expiry box only matters when receiving.
 function syncScanView() {
-  for (const l of [$("#sexpl"), $("#sbatchl"), $("#scostl")]) if (l) l.hidden = $("#mode").value != "in";
+  const m = $("#mode").value;
+  for (const l of [$("#sexpl"), $("#sbatchl"), $("#scostl")]) if (l) l.hidden = m != "in";
+  // Supplier when receiving, customer when shipping out (031).
+  if ($("#spartyl")) $("#spartyl").hidden = m == "look";
+  if ($("#spartyt")) $("#spartyt").textContent = t(m == "out" ? "scan.customer" : "scan.supplier");
   scanCur();
 }
 
@@ -1505,7 +1509,13 @@ const INPUT = {
     if (l) l[el.dataset.k] = el.value;
   },
   // A new mode is a new delivery: ask "single or box?" again.
-  scanMode: () => (syncScanView(), scanner.unitModeChanged()),
+  scanMode: () => {
+    // A supplier is not a customer: the name starts empty in the other mode.
+    scanner.scanUi.party = "";
+    if ($("#sparty")) $("#sparty").value = "";
+    syncScanView();
+    scanner.unitModeChanged();
+  },
   scanUnit: () => scanner.unitModeChanged(),
   scanExpiry(el) {
     checkExpiry(el);
@@ -1513,6 +1523,7 @@ const INPUT = {
   },
   // Typed by hand: like the date, it is for the next product scanned.
   scanBatch: () => scanner.dateTyped(),
+  scanParty: (el) => (scanner.scanUi.party = el.value),
   scanCur: () => {
     const c = $("#scur")?.value || "LAK";
     if ($("#srate")) $("#srate").value = c == "LAK" ? "" : kipPer(c);
@@ -1541,7 +1552,7 @@ document.addEventListener("input", (ev) => {
   const k = ev.target.dataset?.input;
   if (!allowed(CASHIER_INPUTS, k)) return;
   if (k == "scanExpiry") slashDate(ev.target, ev);
-  if (["search", "expSearch", "conv", "pos", "scanExpiry", "scanBatch", "ordParty", "ordRate", "ordLine"].includes(k)) INPUT[k](ev.target);
+  if (["search", "expSearch", "conv", "pos", "scanExpiry", "scanBatch", "scanParty", "ordParty", "ordRate", "ordLine"].includes(k)) INPUT[k](ev.target);
 });
 document.addEventListener("change", (ev) => {
   const k = ev.target.dataset?.input;
@@ -1613,6 +1624,7 @@ async function openOther(m) {
   till.reset();
   // So is an order being made.
   Object.assign(ordUi, { party: "", lines: [], open: null });
+  scanner.scanUi.party = "";
   try {
     await store.openShop(m);
   } catch (e) {
@@ -1703,6 +1715,7 @@ if (!store.configured) {
         till.clear();
         Object.assign(state, { user: null, shop: null, items: [], orders: [], orderLines: [], movements: [] });
         Object.assign(ordUi, { party: "", lines: [], open: null });
+        scanner.scanUi.party = "";
         await scanner.cam(false);
         return showAuth();
       }

@@ -143,8 +143,8 @@ export const sets = (s) => {
     ],
     Movements: [
       // User and Reason appended (025), Unit cost (026), never inserted.
-      // Cost currency, Cost (original) and Rate (LAK) appended (027).
-      ["Date", "SKU", "Type", "Qty", "Note", "User", "Reason", "Unit cost (LAK)", "Cost currency", "Cost (original)", "Rate (LAK)"],
+      // Cost currency, Cost (original) and Rate (LAK) appended (027), Party (031).
+      ["Date", "SKU", "Type", "Qty", "Note", "User", "Reason", "Unit cost (LAK)", "Cost currency", "Cost (original)", "Rate (LAK)", "Party"],
       ...s.movements.map((m) => [
         isoTime(m.created_at),
         m.sku,
@@ -157,6 +157,7 @@ export const sets = (s) => {
         m.cost_currency || "",
         m.cost_orig != null ? +m.cost_orig : "",
         m.cost_rate != null ? +m.cost_rate : "",
+        m.party || "",
       ]),
     ],
   };

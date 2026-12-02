@@ -1,8 +1,20 @@
 import { E } from "../lib/util.js";
 import { t } from "../i18n/index.js";
 import { scanUi } from "../scanner.js";
-import { cashierUi, isOwner } from "../data/store.js";
+import { cashierUi, isOwner, state } from "../data/store.js";
 import { CUR, SIGN } from "../lib/rates.js";
+
+// Names typed before on orders and scans, newest first, for the supplier /
+// customer box (031).
+function partyNames() {
+  const seen = new Set();
+  return [...state.movements, ...state.orders.filter((o) => !o.auto)]
+    .filter((x) => x.party?.trim())
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .map((x) => x.party.trim())
+    .filter((p) => !seen.has(p.toLowerCase()) && seen.add(p.toLowerCase()))
+    .slice(0, 50);
+}
 
 export default function scan() {
   // Cashier mode: look up only; receiving and shipping need a manager.
@@ -22,6 +34,15 @@ export default function scan() {
   )}</button></span><small class="said"></small></label><label class="mt" id="sbatchl">${t("f.batch")}<input id="sbatch" data-input="scanBatch" autocomplete="off" placeholder="${E(
     t("scan.batchPh"),
   )}"></label>${
+    // Who the goods came from (in) or go to (out), kept for the next scans (031).
+    ro
+      ? ""
+      : `<label class="mt" id="spartyl"><span id="spartyt">${t("scan.supplier")}</span><input id="sparty" data-input="scanParty" list="parties" maxlength="200" autocomplete="off" value="${E(
+          scanUi.party,
+        )}" placeholder="${E(t("scan.partyPh"))}"></label><datalist id="parties">${partyNames()
+          .map((p) => `<option value="${E(p)}"></option>`)
+          .join("")}</datalist>`
+  }${
     // What one unit of this delivery cost (026): the owner's, kept for the
     // next scans of the same product like the batch no.
     isOwner()
