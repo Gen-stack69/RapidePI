@@ -162,10 +162,10 @@ const costCtx = (cost) => {
   if (c) ownerOnly();
   return !c ? {} : { unitCost: c.unit_cost, costCurrency: c.cost_currency, costOrig: c.cost_orig, costRate: c.cost_rate };
 };
-export async function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null) {
+export async function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null, party = "") {
   writable();
   const r = (delta < 0 && note == "manual") || reason ? checkReason("remove", reason) : null;
-  apply.stockMove(db, { ...ctx(), reason: r?.code, reasonText: r?.text, ...(delta > 0 ? costCtx(cost) : {}) }, id, delta, note, expiry);
+  apply.stockMove(db, { ...ctx(), party, reason: r?.code, reasonText: r?.text, ...(delta > 0 ? costCtx(cost) : {}) }, id, delta, note, expiry);
   await commit();
 }
 
@@ -440,9 +440,9 @@ export async function deletePack(id) {
   await commit();
 }
 /** Boxes of a pack arrive (mirrors receive_pack). */
-export async function receivePack(packId, boxes, expiry = null, cost = null) {
+export async function receivePack(packId, boxes, expiry = null, cost = null, party = "") {
   writable();
-  apply.receivePack(db, { ...ctx(), ...costCtx(cost) }, packId, boxes, expiry);
+  apply.receivePack(db, { ...ctx(), party, ...costCtx(cost) }, packId, boxes, expiry);
   await commit();
 }
 /** How many are in one box; waiting boxes go into stock (mirrors set_pack_size). */

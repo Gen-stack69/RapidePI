@@ -1070,6 +1070,15 @@ await ok("a receipt prints on 58 mm or 80 mm paper, remembered on this device", 
   }
 });
 
+await ok("a scan keeps who the goods came from or went to (031)", () => {
+  const shopId = "s",
+    ctx = { shopId, at: "2026-12-02T10:00:00Z", short: true },
+    d = { items: [{ id: "w", shop_id: shopId, sku: "W", name: "Water", qty: 0, price: 1, min_qty: 0 }], packs: [], lots: [], ulots: [], movements: [], sales: [], sale_lines: [], orders: [], order_lines: [], customers: [], settings: { [shopId]: {} } };
+  AP.stockMove(d, { ...ctx, party: "  Lao Brewery " }, "w", 5, "scan");
+  AP.stockMove(d, ctx, "w", -1, "scan");
+  eq(d.movements.map((m) => m.party).join("|"), "Lao Brewery|", "named, then none");
+});
+
 // ---------- Batch C ----------
 await ok("#12 the receipt lists every batch a sale took, with its units", () => {
   const shopId = "s",

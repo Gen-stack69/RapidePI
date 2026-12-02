@@ -87,6 +87,7 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
       type,
       qty,
       note: note || "",
+      party: String(ctx.party || "").trim().slice(0, 200), // supplier or customer (031)
       expiry: exp || null,
       batch: batch || null,
       sale_id: saleId,

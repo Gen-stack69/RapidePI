@@ -1797,5 +1797,65 @@ await ok("auto reorder still fills the auto order", async () => {
   eq(r.n, 1, "line on the auto order");
 });
 
+// ---------- 031: who a movement came from or went to ----------
+console.log("\nSupplier / customer on movements (031)");
+await applyMigration(db, "031_movement_party.sql");
+const pItem = (await one(R1, "insert into items (shop_id, sku, name) values ($1, 'PY-1', 'Sugar') returning id", [shopR])).id;
+const partyAdjust = (user, delta, cid, party) =>
+  one(
+    user,
+    "select adjust_stock($1, $2::numeric, 'scan', null::date, $3::text, null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric, $4::text) q",
+    [pItem, delta, cid, party],
+  );
+const partyOf = async (cid) => (await one(R1, "select party from movements where item_id = $1 order by created_at desc, id desc limit 1", [pItem])).party;
+await ok("stock in with a supplier: the movement keeps the name, trimmed", async () => {
+  await partyAdjust(R1, 10, "py-in-0001", "  Lao Brewery  ");
+  eq(await partyOf(), "Lao Brewery", "party");
+});
+await ok("stock out with a customer", async () => {
+  await partyAdjust(R1, -2, "py-out-0001", "Khamla Shop");
+  eq(await partyOf(), "Khamla Shop", "party");
+});
+await ok("with no name the movement has none, nothing left over from before", async () => {
+  await partyAdjust(R1, 1, "py-in-0002", "");
+  eq(await partyOf(), "", "party");
+});
+await ok("a name longer than 200 characters is cut to 200", async () => {
+  await partyAdjust(R1, 1, "py-in-0003", "x".repeat(250));
+  eq((await partyOf()).length, 200, "length");
+});
+await ok("the app from before 031 (13 arguments) still works, with no name", async () => {
+  await one(R1, "select adjust_stock($1, 1::numeric, 'scan', null::date, 'py-old-0001', null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric) q", [pItem]);
+  eq(await partyOf(), "", "party");
+});
+await ok("a product saved or imported with stock: every argument, a fresh client id", async () => {
+  const before = await stockOf(pItem);
+  await one(R1, "select adjust_stock($1, 3::numeric, 'edit', null::date, $2::text, null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text) q", [pItem, crypto.randomUUID()]);
+  eq(await stockOf(pItem), before + 3, "qty");
+});
+await ok("boxes received with a supplier", async () => {
+  const pk = (await one(R1, "insert into packs (shop_id, item_id, name, size, barcode) values ($1, $2, 'Sack', 10, 'PY-SACK') returning id", [shopR, pItem])).id;
+  await as(R1, "select receive_pack($1, 2::numeric, null::date, 'py-box-0001', null::timestamptz, false, null::numeric, null::text, null::numeric, null::numeric, 'Mitr Phol')", [pk]);
+  const m = await one(R1, "select qty, party, note from movements where item_id = $1 and note = 'box' order by created_at desc limit 1", [pItem]);
+  eq(`${+m.qty} ${m.party}`, "20 Mitr Phol", "20 units from Mitr Phol");
+});
+await rejects("a cashier still cannot change stock", async () => partyAdjust(R2, 1, "py-in-0004", "x"));
+await ok("what the app queues for stock (remote.js SEND) names exactly the newest functions' arguments", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/data/remote.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const send = src.slice(src.indexOf("const SEND = {"), src.indexOf("\n};", src.indexOf("const SEND = {")));
+  const SPREAD = {
+    "...costParams(a)": ["p_unit_cost", "p_cost_currency", "p_cost_orig", "p_cost_rate"],
+    "...reasonParams(a)": ["p_reason", "p_reason_text"],
+  };
+  for (const [op, fn] of [["adjust", "adjust_stock"], ["box", "receive_pack"]]) {
+    const m = new RegExp(String.raw`\n  ${op}: \(r, a\) =>\s*rpc\("${fn}", \{([\s\S]*?)\}\)`).exec(send);
+    if (!m) throw new Error(`SEND.${op} not found`);
+    const keys = [...m[1].matchAll(/(p_\w+):/g)].map((x) => x[1]);
+    for (const [s, ks] of Object.entries(SPREAD)) if (m[1].includes(s)) keys.push(...ks);
+    const args = (await one(R1, "select proargnames from pg_proc where proname = $1 and has_function_privilege('authenticated', oid, 'execute') order by pronargs desc limit 1", [fn])).proargnames;
+    eq(keys.sort().join(","), [...args].sort().join(","), fn);
+  }
+});
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

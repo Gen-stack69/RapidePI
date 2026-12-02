@@ -124,8 +124,9 @@ export function onScan(c, format) {
 // answer for the rest of the delivery. #su can also say "always singles" or
 // "always boxes".
 let chosen = new Map(); // product id -> pack id, or "" for single units
-// "auto" | "unit" | "box", kept here so a redraw of the screen keeps it.
-export const scanUi = { unit: "auto" };
+// unit: "auto" | "unit" | "box"; party: the supplier or customer typed for
+// this delivery (031). Kept here so a redraw of the screen keeps them.
+export const scanUi = { unit: "auto", party: "" };
 export function unitModeChanged() {
   scanUi.unit = $("#su")?.value || "auto";
   chosen = new Map();
@@ -241,8 +242,10 @@ async function handle(c, format) {
           : cur == "LAK"
             ? $("#scost").value
             : { currency: cur, amount: $("#scost").value, rate: $("#srate")?.value };
-    if (pack && m == "in") await store.receivePack(pack.id, n, expiry, cost);
-    else await store.adjust(it.id, (m == "in" ? 1 : -1) * n * (pack ? +pack.size : 1), "scan", expiry, null, cost);
+    // Who the goods came from or went to, kept for the next scans (031).
+    const party = $("#sparty")?.value.trim() || "";
+    if (pack && m == "in") await store.receivePack(pack.id, n, expiry, cost, party);
+    else await store.adjust(it.id, (m == "in" ? 1 : -1) * n * (pack ? +pack.size : 1), "scan", expiry, null, cost, party);
     if (batch) await store.setLotBatch(it.id, expiry, batch);
     const now = state.items.find((i) => i.id == it.id);
     if (pack && pack.size == null)
