@@ -784,6 +784,8 @@ export default {
   "scan.whichTitle": "{name}: ເປັນໜ່ວຍ ຫຼື ເປັນກ່ອງ?",
   "scan.whichLabel": "ການຮັບເຂົ້າຄັ້ງນີ້ນັບເປັນ",
   "scan.whichHint": "ຖາມເທື່ອດຽວຕໍ່ສິນຄ້າ ສຳລັບການຮັບເຂົ້າຄັ້ງນີ້.",
+  "scan.whichCount": "ນັບການສະແກນນີ້ເປັນ",
+  "scan.whichCountHint": "ຖາມທຸກຄັ້ງທີ່ສະແກນຕອນນັບ. ເລືອກຕາມຄັ້ງກ່ອນໄວ້ໃຫ້ແລ້ວ.",
   "scan.single": "{unit} ເປັນໜ່ວຍ",
   "err.packNotCounted": "ຍັງບໍ່ມີໃຜນັບວ່າກ່ອງນີ້ມີຈັກອັນ",
   "err.packCountFirst": "ໃສ່ຈຳນວນໃນກ່ອງກ່ອນ ຈຶ່ງຕັ້ງລາຄາກ່ອງໄດ້",

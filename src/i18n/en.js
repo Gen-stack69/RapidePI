@@ -783,6 +783,8 @@ export default {
   "scan.whichTitle": "{name}: single or box?",
   "scan.whichLabel": "This delivery is counted in",
   "scan.whichHint": "Asked once per product for this delivery.",
+  "scan.whichCount": "Count this scan as",
+  "scan.whichCountHint": "Asked on every scan while counting. Your last choice is picked.",
   "scan.single": "Single {unit}",
   "err.packNotCounted": "Nobody has counted what is in this box yet",
   "err.packCountFirst": "Enter how many are inside before giving the box a price",

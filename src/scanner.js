@@ -139,8 +139,10 @@ const packsOf = (it) => state.packs.filter((p) => p.item_id == it.id);
 const packLabel = (p) => `${p.name} × ${p.size == null ? "?" : +p.size}`;
 
 /** The pack this scan counts in: a pack, null for single units, undefined when
- * the person cancelled. */
-async function pickPack(it, pack, code) {
+ * the person cancelled. every: ask on each scan of the product's own barcode
+ * (stock count: one shelf holds loose units, packs and boxes of a product),
+ * with the last answer picked; otherwise ask once per product. */
+async function pickPack(it, pack, code, every = false) {
   if (pack) return pack;
   const packs = packsOf(it),
     how = scanUi.unit;
@@ -148,22 +150,23 @@ async function pickPack(it, pack, code) {
   if (how == "auto") {
     const unitCode = String(it.barcode || "").trim(),
       unclear = packs.some((p) => !p.barcode || String(p.barcode).trim() == unitCode || String(p.barcode).trim() == code);
-    if (!unclear) return null;
+    if (!unclear && !every) return null;
   } else if (packs.length == 1) return packs[0];
-  if (chosen.has(it.id)) return packs.find((p) => p.id == chosen.get(it.id)) || null;
+  if (chosen.has(it.id) && !every) return packs.find((p) => p.id == chosen.get(it.id)) || null;
   const f = await form(
     t("scan.whichTitle", { name: it.name }),
     [
       {
         k: "pack",
-        label: t("scan.whichLabel"),
+        label: t(every ? "scan.whichCount" : "scan.whichLabel"),
         type: "select",
-        value: how == "box" ? packs[0].id : "",
+        // The last answer for this product, when it is still one of the choices.
+        value: chosen.has(it.id) && (how != "box" || chosen.get(it.id)) ? chosen.get(it.id) : how == "box" ? packs[0].id : "",
         options: [
           ...(how == "box" ? [] : [["", t("scan.single", { unit: it.unit || t("f.unitWord") })]]),
           ...packs.map((p) => [p.id, packLabel(p)]),
         ],
-        hint: t("scan.whichHint"),
+        hint: t(every ? "scan.whichCountHint" : "scan.whichHint"),
       },
     ],
     t("btn.next"),
@@ -199,7 +202,7 @@ async function handle(c, format) {
     return log(
       `<span class="warn">${t("scan.noBox", { name: E(it.name) })}</span> <button class="g" data-act="linkBox" data-item="${E(it.id)}" data-code="${E(code == it.barcode || code.toLowerCase() == it.sku.toLowerCase() ? "" : code)}" data-scan="${E(c)}">${t("scan.linkBox")}</button>`,
     );
-  const pack = await pickPack(it, scannedPack, code);
+  const pack = await pickPack(it, scannedPack, code, m == "count");
   if (pack === undefined) return log(`<span class="mut">${t("scan.cancelled", { sku: E(it.sku) })}</span>`);
   const packTag = pack ? `<span class="tag">${E(packLabel(pack))}</span> ` : "";
   if (pack && pack.size == null && (m == "out" || m == "count"))
