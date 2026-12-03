@@ -27,7 +27,7 @@ function checks(s) {
       (i) =>
         `<tr><td><b>${E(i.sku)}</b> ${E(i.name)}</td><td class="bad">${num(i.qty)}</td><td>${t(
           "chk.below",
-        )}</td><td class="act"><button class="g" data-act="editItem" data-id="${E(i.id)}">${t("chk.recount")}</button></td></tr>`,
+        )}</td><td class="act"><button class="g" data-act="countItem" data-id="${E(i.id)}">${t("chk.recount")}</button></td></tr>`,
     ),
     ...flagged.map(
       (x) =>

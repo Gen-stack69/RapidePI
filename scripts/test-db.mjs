@@ -1840,6 +1840,28 @@ await ok("boxes received with a supplier", async () => {
   eq(`${+m.qty} ${m.party}`, "20 Mitr Phol", "20 units from Mitr Phol");
 });
 await rejects("a cashier still cannot change stock", async () => partyAdjust(R2, 1, "py-in-0004", "x"));
+
+// ---------- stock count: the app sends each difference with reason 'count' ----------
+const countAdjust = (user, delta, cid) =>
+  one(
+    user,
+    "select adjust_stock($1, $2::numeric, 'count', null::date, $3::text, null::timestamptz, false, 'count'::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text) q",
+    [pItem, delta, cid],
+  );
+const lastReason = async () =>
+  (await one(R1, "select qty, type, reason_code r from movements where item_id = $1 order by created_at desc, id desc limit 1", [pItem]));
+await ok("a stock count: missing and extra stock, each with reason count, sent twice applied once", async () => {
+  const before = await stockOf(pItem);
+  await countAdjust(R1, -2, "cnt-0001");
+  let m = await lastReason();
+  eq(`${m.type} ${+m.qty} ${m.r}`, "out 2 count", "missing");
+  await countAdjust(R1, 5, "cnt-0002");
+  await countAdjust(R1, 5, "cnt-0002"); // the offline queue sends it again
+  m = await lastReason();
+  eq(`${m.type} ${+m.qty} ${m.r}`, "in 5 count", "extra");
+  eq(await stockOf(pItem), before + 3, "qty");
+});
+await rejects("a cashier cannot apply a stock count", async () => countAdjust(R2, -1, "cnt-0003"));
 await ok("what the app queues for stock (remote.js SEND) names exactly the newest functions' arguments", async () => {
   const src = (await import("node:fs")).readFileSync(new URL("../src/data/remote.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const send = src.slice(src.indexOf("const SEND = {"), src.indexOf("\n};", src.indexOf("const SEND = {")));

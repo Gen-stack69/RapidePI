@@ -1372,5 +1372,69 @@ await ok("an order made and received offline shows at once, and sent twice is ma
   eq(d.items[0].qty, -63, "offline: shipped even with too little stock shown");
 });
 
+console.log("Stock count (count.js)");
+{
+  const mem = new Map();
+  globalThis.localStorage ??= {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k),
+  };
+}
+const CT = await import("../src/lib/count.js");
+await ok("count: scans add up, a typed number replaces, remove takes a line off", async () => {
+  let l = [];
+  CT.add(l, "a", 1);
+  CT.add(l, "b", 24); // a box of 24
+  CT.add(l, "a", 1);
+  eq(l.map((x) => `${x.id}:${x.n}`).join(" "), "b:24 a:2", "added, newest first");
+  CT.set(l, "a", 7);
+  CT.set(l, "c", -3);
+  eq(l.map((x) => `${x.id}:${x.n}`).join(" "), "c:0 b:24 a:7", "set (never below 0)");
+  l = CT.remove(l, "b");
+  eq(l.map((x) => x.id).join(), "c,a", "removed");
+  CT.add(l, "a", 0.1);
+  CT.add(l, "a", 0.2);
+  eq(l.find((x) => x.id == "a").n, 7.3, "no float dust");
+});
+await ok("count: kept per shop on the device, and cleared", async () => {
+  CT.save("s1", [{ id: "a", n: 3 }]);
+  CT.save("s2", [{ id: "b", n: 5 }]);
+  eq(JSON.stringify(CT.load("s1")), '[{"id":"a","n":3}]', "shop 1");
+  eq(JSON.stringify(CT.load("s2")), '[{"id":"b","n":5}]', "shop 2");
+  CT.save("s1", []);
+  eq(CT.load("s1").length, 0, "cleared");
+  localStorage.setItem("count:s3", "not json");
+  eq(CT.load("s3").length, 0, "a broken save reads as empty");
+});
+await ok("count: differences against the app; a deleted product is left out", async () => {
+  const items = [
+      { id: "a", qty: 32 },
+      { id: "b", qty: 12 },
+      { id: "c", qty: -3 },
+    ],
+    d = CT.diffs(
+      [
+        { id: "a", n: 30 },
+        { id: "b", n: 12 },
+        { id: "c", n: 0 },
+        { id: "gone", n: 4 },
+      ],
+      items,
+    );
+  eq(d.map((r) => `${r.item.id}:${r.sys}>${r.counted}=${r.diff}`).join(" "), "a:32>30=-2 b:12>12=0 c:-3>0=3", "diffs");
+});
+await ok("count: applying a difference leaves the stock at the count, with reason count (= 025)", async () => {
+  const d = packDb();
+  d.items[0].qty = 20;
+  const [r] = CT.diffs([{ id: "i1", n: 17 }], d.items);
+  AP.stockMove(d, { ...C0, userId: "u1", reason: "count" }, "i1", r.diff, "count");
+  eq(d.items[0].qty, 17, "stock");
+  const m = d.movements.at(-1);
+  eq([m.type, m.qty, m.note, m.reason_code].join("|"), "out|3|count|count", "movement");
+  AP.stockMove(d, { ...C0, userId: "u1", reason: "count" }, "i1", 4, "count");
+  eq([d.items[0].qty, d.movements.at(-1).reason_code].join("|"), "21|count", "extra stock found");
+});
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
 process.exit(fails ? 1 : 0);
