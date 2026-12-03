@@ -483,6 +483,16 @@ dialog::backdrop {
 .warn {
   color: var(--warn);
 }
+/* Stock count: the counted number with its remove button beside it. */
+.cntq {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.cntq input {
+  width: 110px;
+}
 #rd {
   width: 100%;
   max-width: 420px;

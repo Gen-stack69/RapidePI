@@ -30,7 +30,8 @@ import dash, { ui as dashUi } from "./views/dash.js";
 import inv, { ui as invUi, rows as invRows } from "./views/inv.js";
 import { ui as expUi, lists as expLists } from "./views/exp.js";
 import ord, { ordUi } from "./views/ord.js";
-import scan from "./views/scan.js";
+import scan, { countPanel } from "./views/scan.js";
+import * as count from "./lib/count.js";
 import rep, { conv, refreshRates } from "./views/rep.js";
 import auto from "./views/auto.js";
 import sys from "./views/sys.js";
@@ -1325,6 +1326,45 @@ const A = {
   },
   quickScan: () => go("scan", true),
   scanView: () => go("scan"),
+  // ---------- stock count ----------
+  countDel(el) {
+    const shop = state.shop.id;
+    count.save(shop, count.remove(count.load(shop), el.dataset.id));
+    drawCount();
+  },
+  countReview: () => drawCount(true),
+  countBack: () => drawCount(false),
+  countClear() {
+    if (!confirm(t("cnt.clearAsk"))) return;
+    count.save(state.shop.id, []);
+    drawCount(false);
+  },
+  // Each difference becomes one stock change, reason "Count correction",
+  // through the offline queue like any other. A line is taken off the list
+  // as soon as its change is made, so a failure halfway keeps only the rest.
+  async countApply() {
+    if (!needWrite()) return;
+    const shop = state.shop.id,
+      rows = count.diffs(count.load(shop), state.items);
+    let done = 0;
+    for (const r of rows) {
+      if (r.diff) {
+        await store.adjust(r.item.id, r.diff, "count", null, { code: "count" });
+        done++;
+      }
+      count.save(shop, count.remove(count.load(shop), r.item.id));
+    }
+    count.save(shop, []);
+    toast(done ? tn("cnt.done", done) : t("cnt.same"));
+    drawCount(false);
+  },
+  // The dashboard's "Count" for stock below zero: count that product now.
+  async countItem(el) {
+    const shop = state.shop.id;
+    count.save(shop, count.add(count.load(shop), el.dataset.id, 0));
+    Object.assign(scanner.scanUi, { mode: "count", review: false });
+    await go("scan");
+  },
   camOn: () => scanner.cam(true),
   camOff: () => scanner.cam(false),
   export: (el) => exportSet(state, el.dataset.set, el.dataset.fmt),
@@ -1439,10 +1479,20 @@ function syncScanView() {
   const m = $("#mode").value;
   for (const l of [$("#sexpl"), $("#sbatchl"), $("#scostl")]) if (l) l.hidden = m != "in";
   // Supplier when receiving, customer when shipping out (031).
-  if ($("#spartyl")) $("#spartyl").hidden = m == "look";
+  if ($("#spartyl")) $("#spartyl").hidden = m == "look" || m == "count";
+  // The stock count's list, only while counting.
   if ($("#spartyt")) $("#spartyt").textContent = t(m == "out" ? "scan.customer" : "scan.supplier");
+  // The stock count's list, only while counting.
+  if ($("#cnt")) $("#cnt").hidden = m != "count";
   scanCur();
 }
+
+// Redraw the stock count's list (or its review), without the rest of the screen.
+function drawCount(review = scanner.scanUi.review) {
+  scanner.scanUi.review = review;
+  if ($("#cnt")) $("#cnt").innerHTML = countPanel();
+}
+scanner.scanUi.counted = () => drawCount();
 
 const INPUT = {
   search(el) {
@@ -1510,6 +1560,8 @@ const INPUT = {
   },
   // A new mode is a new delivery: ask "single or box?" again.
   scanMode: () => {
+    scanner.scanUi.mode = $("#mode").value;
+    drawCount(false);
     // A supplier is not a customer: the name starts empty in the other mode.
     scanner.scanUi.party = "";
     if ($("#sparty")) $("#sparty").value = "";
@@ -1524,6 +1576,13 @@ const INPUT = {
   // Typed by hand: like the date, it is for the next product scanned.
   scanBatch: () => scanner.dateTyped(),
   scanParty: (el) => (scanner.scanUi.party = el.value),
+  // Stock count: a number typed over what was scanned.
+  countSet(el) {
+    const shop = state.shop.id,
+      v = el.value.trim();
+    if (v === "" || !(+v >= 0)) return (el.value = count.load(shop).find((l) => l.id == el.dataset.id)?.n ?? 0);
+    count.save(shop, count.set(count.load(shop), el.dataset.id, +v));
+  },
   scanCur: () => {
     const c = $("#scur")?.value || "LAK";
     if ($("#srate")) $("#srate").value = c == "LAK" ? "" : kipPer(c);
@@ -1558,7 +1617,7 @@ document.addEventListener("change", (ev) => {
   const k = ev.target.dataset?.input;
   if (k && !allowed(CASHIER_INPUTS, k)) return;
   if (
-    ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "scanCur", "dashCur", "ordType", "ordCur"].includes(k) ||
+    ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "scanCur", "countSet", "dashCur", "ordType", "ordCur"].includes(k) ||
     (k == "conv" && ev.target.tagName == "SELECT")
   )
     run(INPUT[k], ev.target);
@@ -1624,7 +1683,8 @@ async function openOther(m) {
   till.reset();
   // So is an order being made.
   Object.assign(ordUi, { party: "", lines: [], open: null });
-  scanner.scanUi.party = "";
+  // A count in progress stays saved with its own shop; only its review closes.
+  Object.assign(scanner.scanUi, { party: "", review: false });
   try {
     await store.openShop(m);
   } catch (e) {
@@ -1715,7 +1775,7 @@ if (!store.configured) {
         till.clear();
         Object.assign(state, { user: null, shop: null, items: [], orders: [], orderLines: [], movements: [] });
         Object.assign(ordUi, { party: "", lines: [], open: null });
-        scanner.scanUi.party = "";
+        Object.assign(scanner.scanUi, { party: "", review: false });
         await scanner.cam(false);
         return showAuth();
       }

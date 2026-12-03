@@ -1,5 +1,6 @@
-import { E } from "../lib/util.js";
-import { t } from "../i18n/index.js";
+import { E, num } from "../lib/util.js";
+import { t, tn } from "../i18n/index.js";
+import * as count from "../lib/count.js";
 import { scanUi } from "../scanner.js";
 import { cashierUi, isOwner, state } from "../data/store.js";
 import { CUR, SIGN } from "../lib/rates.js";
@@ -19,11 +20,11 @@ function partyNames() {
 export default function scan() {
   // Cashier mode: look up only; receiving and shipping need a manager.
   const ro = cashierUi();
-  return `<div class="card"><div class="row"><select id="mode" data-input="scanMode">${ro ? "" : `<option value="in">${t(
-    "scan.in",
-  )}</option><option value="out">${t("scan.out")}</option>`}<option value="look">${t(
-    "scan.look",
-  )}</option></select><input id="sq"${ro ? " hidden" : ""} type="number" min="1" value="1" placeholder="${E(
+  // The mode chosen stays through a redraw (after Apply, a sale on another till…).
+  const opt = (k, label) => `<option value="${k}"${k == scanUi.mode ? " selected" : ""}>${t(label)}</option>`;
+  return `<div class="card"><div class="row"><select id="mode" data-input="scanMode">${
+    ro ? "" : opt("in", "scan.in") + opt("out", "scan.out") + opt("count", "scan.count")
+  }${opt("look", "scan.look")}</select><input id="sq"${ro ? " hidden" : ""} type="number" min="1" value="1" placeholder="${E(
     t("scan.qtyPer"),
   )}"><select id="su"${ro ? " hidden" : ""} data-input="scanUnit" aria-label="${E(t("scan.countAs"))}">${["auto", "unit", "box"]
     .map((k) => `<option value="${k}"${k == scanUi.unit ? " selected" : ""}>${t("scan.u." + k)}</option>`)
@@ -58,5 +59,49 @@ export default function scan() {
     "scan.camOff",
   )}</button></div><p class="mut mt">${t("scan.anyAngle")}</p><div id="rd"></div><input id="man" class="mt" placeholder="${E(
     t("scan.manual"),
-  )}" data-input="manualScan"><div id="res" class="mt"></div></div>`;
+  )}" data-input="manualScan">${ro ? "" : `<div id="cnt" class="mt">${countPanel()}</div>`}<div id="res" class="mt"></div></div>`;
+}
+
+/** Stock count: the list being counted, or its review before applying. */
+export function countPanel() {
+  const rows = count.diffs(count.load(state.shop?.id), state.items),
+    name = (it) => `<b>${E(it.sku)}</b> ${E(it.name)}`;
+  if (scanUi.review && rows.length) {
+    const fix = rows.filter((r) => r.diff).length;
+    return `<h3>${t("cnt.reviewTitle")}</h3><div class="ts"><table class="rt"><thead><tr><th>${t("cnt.product")}</th><th>${t(
+      "cnt.sys",
+    )}</th><th>${t("cnt.counted")}</th><th>${t("cnt.diff")}</th></tr></thead><tbody>${rows
+      .map(
+        (r) =>
+          `<tr><td class="nm" data-l="${E(t("cnt.product"))}"><span class="v">${name(r.item)}</span></td><td data-l="${E(t("cnt.sys"))}">${num(
+            r.sys,
+          )}</td><td data-l="${E(t("cnt.counted"))}">${num(r.counted)}</td><td data-l="${E(t("cnt.diff"))}" class="${
+            r.diff < 0 ? "out" : r.diff > 0 ? "in" : "mut"
+          }"><b>${r.diff < 0 ? "−" + num(-r.diff) : r.diff > 0 ? "+" + num(r.diff) : "✓"}</b></td></tr>`,
+      )
+      .join("")}</tbody></table></div><p class="mt">${fix ? tn("cnt.toFix", fix) : t("cnt.same")}</p><p class="mut">${t(
+      "cnt.limit",
+    )}</p><div class="row mt"><button class="b" data-act="countApply">${t("cnt.apply")}</button><button class="g" data-act="countBack">${t(
+      "cnt.back",
+    )}</button></div>`;
+  }
+  return `<p class="mut">${t("cnt.help")}</p>${
+    rows.length
+      ? `<div class="ts"><table class="rt"><thead><tr><th>${t("cnt.product")}</th><th>${t("cnt.counted")}</th></tr></thead><tbody>${rows
+          .map(
+            (r) =>
+              `<tr><td class="nm" data-l="${E(t("cnt.product"))}"><span class="v">${name(r.item)}</span></td><td data-l="${E(
+                t("cnt.counted"),
+              )}"><span class="cntq"><input type="number" min="0" step="any" inputmode="decimal" data-input="countSet" data-id="${E(
+                r.item.id,
+              )}" value="${r.counted}" aria-label="${E(t("cnt.counted"))}"><button class="g" data-act="countDel" data-id="${E(
+                r.item.id,
+              )}" aria-label="${E(t("cnt.del"))}" title="${E(t("cnt.del"))}">✕</button></span></td></tr>`,
+          )
+          .join("")}</tbody></table></div><div class="row mt"><button class="b" data-act="countReview">${tn(
+          "cnt.review",
+          rows.length,
+        )}</button><button class="g" data-act="countClear">${t("cnt.clear")}</button></div>`
+      : `<p class="mt">${t("cnt.empty")}</p>`
+  }`;
 }

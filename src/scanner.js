@@ -4,6 +4,7 @@ import * as store from "./data/store.js";
 import { state, cashierUi } from "./data/store.js";
 import * as camera from "./lib/camera.js";
 import { lookupCode, parseTyped, status } from "./lib/expiry.js";
+import * as count from "./lib/count.js";
 
 let expFor = null; // the product the date in the scanner's expiry box was entered for
 
@@ -125,8 +126,10 @@ export function onScan(c, format) {
 // "always boxes".
 let chosen = new Map(); // product id -> pack id, or "" for single units
 // unit: "auto" | "unit" | "box"; party: the supplier or customer typed for
-// this delivery (031). Kept here so a redraw of the screen keeps them.
-export const scanUi = { unit: "auto", party: "" };
+// this delivery (031); mode: receive, ship out, count or look up; review: the
+// stock count's review table is open. Kept here so a redraw of the screen
+// keeps them. counted() redraws the count list after a scan (set by main.js).
+export const scanUi = { unit: "auto", party: "", mode: "in", review: false, counted: () => {} };
 export function unitModeChanged() {
   scanUi.unit = $("#su")?.value || "auto";
   chosen = new Map();
@@ -199,8 +202,26 @@ async function handle(c, format) {
   const pack = await pickPack(it, scannedPack, code);
   if (pack === undefined) return log(`<span class="mut">${t("scan.cancelled", { sku: E(it.sku) })}</span>`);
   const packTag = pack ? `<span class="tag">${E(packLabel(pack))}</span> ` : "";
-  if (pack && pack.size == null && m == "out")
+  if (pack && pack.size == null && (m == "out" || m == "count"))
     return log(`${packTag}<span class="warn">${E(it.sku)}: ${t("err.packNotCounted")}</span>`);
+  // Stock count: only the list on this device changes; the stock changes when
+  // the count is applied. What the app has is not shown (a blind count).
+  if (m == "count") {
+    const q = n * (pack ? +pack.size : 1),
+      shop = state.shop.id,
+      lines = count.add(count.load(shop), it.id, q);
+    count.save(shop, lines);
+    scanUi.review = false;
+    scanUi.counted();
+    return log(
+      `${kindTag(format)}${packTag}<span class="in">${t("cnt.scanned", {
+        name: E(it.name),
+        sku: E(it.sku),
+        q,
+        n: `<b>${lines.find((l) => l.id == it.id).n}</b>`,
+      })}</span>`,
+    );
+  }
 
   let expiry = null,
     batch = "";
