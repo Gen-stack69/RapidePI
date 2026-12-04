@@ -76,6 +76,7 @@ export const sets = (s) => {
       // Pack and VAT appended, never inserted. VAT is the sale's VAT shared out
       // over its lines, so a sale's lines add up to its VAT.
       // Void reason and Voided by appended too (025): why a sale was cancelled, and by whom.
+      // Cashier appended (who made the sale).
       [
         "Date",
         "Receipt",
@@ -91,6 +92,7 @@ export const sets = (s) => {
         "VAT (LAK)",
         "Void reason",
         "Voided by",
+        "Cashier",
       ],
       ...(s.saleLines || [])
         .filter((l) => sale.has(l.sale_id))
@@ -111,6 +113,7 @@ export const sets = (s) => {
             +x.subtotal ? Math.round(((+x.vat || 0) * l.line_total * 100) / x.subtotal) / 100 : 0,
             x.status == "void" ? reasonLabel(x.void_reason, x.void_reason_text) : "",
             x.status == "void" ? whoOf(s, x.voided_by) : "",
+            whoOf(s, x.cashier),
           ];
         }),
     ],

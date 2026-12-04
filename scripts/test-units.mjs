@@ -909,6 +909,23 @@ console.log("Till single-scan aim box");
     const net = R.summary.find((r) => r[0].includes("Net"));
     eq(net[1], 24000, "net sales");
   });
+  await ok("sales show their cashier, and the screen shows who did it in short", async () => {
+    const { whoOf, whoShort } = await import("../src/lib/report.js"),
+      st = {
+        ...shop,
+        user: { id: "o", email: "owner@example.com" },
+        people: { members: [{ user_id: "k", email: "noy@example.com" }] },
+        sales: shop.sales.map((x) => ({ ...x, cashier: "k" })),
+      },
+      R = report(st, "Sales");
+    eq(R.tables[0].cols.at(-1).h, "Cashier", "cashier column");
+    eq(R.tables[0].groups[0].rows[0].at(-1), "noy@example.com", "the cashier's email");
+    eq(whoShort(st, "k"), "noy", "name before the @");
+    eq(whoShort(st, "o"), "you", "yourself");
+    eq(whoShort(st, "zz999999-0000"), "", "someone this device doesn't know: nothing");
+    eq(whoOf(st, "zz999999-0000"), "zz999999", "the report still tells two people apart");
+    eq(whoShort(st, null), "", "nobody");
+  });
   await ok("the expiry report shows every batch under its product with a total", () => {
     const R = report(shop, "Expiry");
     const g = R.tables[0].groups[0];
