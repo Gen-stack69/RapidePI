@@ -1040,7 +1040,7 @@ await rejects("a code can't be made for the owner role", () => as(O, "select cre
 await ok("the cashier sells, and stock goes down", async () => {
   const m = await kQty(kMilk),
     s = await kQty(kSoap);
-  await one(F, "select create_sale($1, $2, $3::jsonb, 0, 'cash', 1e9, null, $4) id", [
+  const { id } = await one(F, "select create_sale($1, $2, $3::jsonb, 0, 'cash', 1e9, null, $4) id", [
     shopK,
     "till-cashier-0001",
     JSON.stringify([{ item_id: kMilk, qty: 2 }, { item_id: kSoap, qty: 1 }]),
@@ -1048,6 +1048,8 @@ await ok("the cashier sells, and stock goes down", async () => {
   ]);
   eq(await kQty(kMilk), m - 2, "milk");
   eq(await kQty(kSoap), s - 1, "soap");
+  // The sale keeps who made it: the Sales report and Home show the cashier.
+  eq((await one(F, "select cashier from sales where id = $1", [id])).cashier, F, "cashier saved");
 });
 await ok("the cashier adds a customer", () =>
   as(F, "insert into customers (shop_id, name, phone) values ($1, 'Walk-in Noy', '020 1111 2222')", [shopK]));

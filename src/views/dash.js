@@ -4,7 +4,7 @@ import { t, tn, locale, lang } from "../i18n/index.js";
 import { status } from "../lib/expiry.js";
 import { dt } from "../lib/util.js";
 import { saleNo, moveFlow } from "../data/apply.js";
-import { reasonLabel } from "../lib/report.js";
+import { reasonLabel, whoShort } from "../lib/report.js";
 import { errText } from "../i18n/index.js";
 import { isOwner } from "../data/store.js";
 import { waitingBoxes } from "../data/fields.js";
@@ -160,6 +160,8 @@ function activity(s) {
           t(x.status == "void" ? "act.void" : "act.sale", { n: E(saleNo(x)) }) +
           (x.status == "void" && x.void_reason ? ` · ${E(reasonLabel(x.void_reason, x.void_reason_text))}` : ""),
         amt: fmtIn(x.total, ui.cur),
+        // the cashier, or who voided it
+        who: whoShort(s, x.status == "void" ? x.voided_by : x.cashier),
       })),
       ...s.movements
         .filter((m) => !m.sale_id)
@@ -170,6 +172,7 @@ function activity(s) {
           what: t(m.type == "in" ? "act.in" : "act.out", { n: num(Math.abs(+m.qty)), name: E(name.get(m.sku) || m.sku || "") }),
           // why it left (025), else the note it was logged with
           amt: E(reasonLabel(m.reason_code, m.reason_text) || m.note || ""),
+          who: whoShort(s, m.created_by),
         })),
     ]
       .filter((r) => r.at)
@@ -180,7 +183,7 @@ function activity(s) {
       ? `<ul class="feed">${rows
           .map(
             (r) =>
-              `<li><i class="ic ${r.tone}">${r.ic}</i><span><b>${r.what}</b><small>${dt(r.at)}</small></span><em>${r.amt}</em></li>`,
+              `<li><i class="ic ${r.tone}">${r.ic}</i><span><b>${r.what}</b><small>${dt(r.at)}${r.who ? " · " + E(t("dash.by", { who: r.who })) : ""}</small></span><em>${r.amt}</em></li>`,
           )
           .join("")}</ul>`
       : s.items.length

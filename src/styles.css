@@ -1391,7 +1391,13 @@ table.cart td {
     text-align: center;
     background: #e7e6e6;
   }
+  /* .n is also the big number on the Home tiles: undo that here, or the
+     number cells print as big blocks and push the columns out of line. */
   body.printing .report td.n {
+    display: table-cell;
+    font-size: inherit;
+    font-weight: inherit;
+    margin: 0;
     text-align: right;
     white-space: nowrap;
   }

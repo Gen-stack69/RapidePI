@@ -48,6 +48,15 @@ export const reasonLabel = (code, text) => (code ? t("reason." + code) + (text ?
  * staff list), else the start of the user id, so two people still differ. */
 export const whoOf = (s, id) =>
   !id ? "" : id == s.user?.id ? s.user.email || "" : s.people?.members?.find((m) => m.user_id == id)?.email || String(id).slice(0, 8);
+/** Who did it, short, for a screen: "you", or the name before the @.
+ * Empty when this device doesn't know the person (only the owner's device
+ * has the staff list): a code would mean nothing there. */
+export const whoShort = (s, id) => {
+  if (!id) return "";
+  if (id == s.user?.id) return t("sys.you");
+  const w = whoOf(s, id);
+  return w.includes("@") ? w.split("@")[0] : "";
+};
 const sum = (rows, i) => rows.reduce((a, r) => a + (+r[i] || 0), 0);
 const oneUnit = (units) => new Set(units.map((u) => String(u || "").trim().toLowerCase())).size <= 1;
 /** A total row: the label first, then the sums at their column numbers. */
@@ -241,6 +250,7 @@ const BUILD = {
       col("lineTotal", "m"),
       col("vat", "m"),
       col("payment"),
+      col("cashier"),
     ];
     const n = cols.length,
       pay = (m) => t(m == "transfer" ? "xw.transfer" : "xw.cash");
@@ -259,6 +269,7 @@ const BUILD = {
             // The sale's VAT shared out over its lines, so the lines add up to it.
             +x.subtotal ? Math.round(((+x.vat || 0) * l.line_total * 100) / x.subtotal) / 100 : 0,
             pay(x.method),
+            whoOf(s, x.cashier),
           ];
         }),
       );
@@ -416,7 +427,7 @@ const BUILD = {
       period: list.length ? `${dmy(list[0].created_at)} – ${dmy(new Date())}` : "",
       tables: [
         { title: t("rp.byProduct"), cols: sumCols, groups: [{ title: "", rows: sumRows, total: tot(sumRows, [4, 5, 6], 7) }], grand: null },
-        { title: t("rp.detail"), cols: detCols, groups: [{ title: "", rows: detRows, total: tot(detRows, [4, 5], 11) }], grand: null },
+        { title: t("rp.detail"), cols: detCols, groups: [{ title: "", rows: detRows, total: tot(detRows, [4, 5], detCols.length) }], grand: null },
       ],
       summary: [[t("rp.s.moves"), list.length, "n"]],
     };
@@ -595,7 +606,7 @@ export function reportSheet(R) {
   signRow("..........................", "signLine");
   signRow(t("rp.signName"), "signLine");
   signRow(t("rp.signDate"), "signLine");
-  return { name: "Report", rows, merges, heights, widths, grid: false, titleRows };
+  return { name: "Report", rows, merges, heights, widths, titleRows };
 }
 
 /** The plain table as a sheet: the importer reads this one back. */
