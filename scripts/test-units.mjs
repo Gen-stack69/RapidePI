@@ -946,6 +946,10 @@ console.log("Till single-scan aim box");
       wb = XLSX.read(await blob.arrayBuffer());
     eq(wb.SheetNames.join(","), "Report,Data", "sheets");
     eq(wb.Sheets.Report.A1.v, "Miracle test", "shop name on top");
+    // Excel's own grey grid shows around the form (the owner asked, 4 Dec).
+    const { default: JSZip } = await import("jszip"),
+      xml = await (await JSZip.loadAsync(await blob.arrayBuffer())).file("xl/worksheets/sheet1.xml").async("string");
+    eq(xml.includes("showGridLines"), false, "grid lines shown");
   });
 }
 

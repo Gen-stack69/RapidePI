@@ -606,7 +606,7 @@ export function reportSheet(R) {
   signRow("..........................", "signLine");
   signRow(t("rp.signName"), "signLine");
   signRow(t("rp.signDate"), "signLine");
-  return { name: "Report", rows, merges, heights, widths, grid: false, titleRows };
+  return { name: "Report", rows, merges, heights, widths, titleRows };
 }
 
 /** The plain table as a sheet: the importer reads this one back. */
