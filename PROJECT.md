@@ -1,12 +1,13 @@
 # RAPIDÉ POS-IMS: project summary
 
-_Last updated: 2026-11-25_
+_Last updated: 2026-12-04_
 
-RAPIDÉ POS-IMS (point of sale and inventory management system), made by Rapide, is a till and stock app for **small shops in Laos**. Shops use it to track products and stock, scan barcodes to receive and ship goods, manage orders, get low-stock alerts and auto-reorders, and export reports (PDF, Excel, CSV, ZIP backup).
+RAPIDÉ POS-IMS (point of sale and inventory management system), made by Rapide, is a stock and till app for **businesses in Laos**. It tracks products and stock, scans barcodes to receive, ship and count goods, manages orders with several products, gets low-stock alerts and auto-reorders, sells at a till, and exports reports (PDF, Excel, CSV, ZIP backup).
 
-- **Goal:** a paid product within 7 weeks. Target 5+ pilot shops by week 3 and 10 paying shops by week 7.
+- **Direction (since 2 Dec 2026): inventory first.** The Lao till market is crowded (Loyverse, SabaiPOS, 4B and others) and few apps manage stock well, so RapidePI now aims at **warehouses and distributors**, while any business is welcome. It should work **beside whatever till a business already uses**, not replace it. The till stays as it is: no new till features unless a paying customer asks. The full warehouse plan this direction draws on is kept outside this repo, because the repo is public. The build order is in section 10.
+- **Goal:** first paying customers. The original 7-week plan (section 9) aimed for 10 paying shops by mid-December. The building is ahead of that plan; the selling is behind.
 - **Team:** owner + 1–2 helpers.
-- **Status:** still **in testing, close to a demo**. The app, the cashier site and the landing page are online (section 2), built against a real Supabase project (Singapore), and the till, offline selling, staff, billing and plan limits are built and tested. No shop pays yet, and the app has not been used day to day in a real shop. The local demo mode (no server, data in the browser) still works and is what the GitHub Pages demo runs.
+- **Status (4 Dec 2026):** `master` has everything up to PR #63, and the live database is at migration **031**. The app, the cashier site and the landing page are online (section 2) on a real Supabase project (Singapore), and `npm test` runs **462 checks**, all passing. Stock count mode, orders with several products and supplier names on movements were added this week. **Nobody pays yet, and no business uses the app day to day.** The local demo mode (no server, data in the browser) still works and is what the GitHub Pages demo runs.
 
 ---
 
@@ -84,16 +85,15 @@ The app picks its backend automatically in `src/data/store.js`:
 
 | Screen | What it does |
 |---|---|
-| **Dashboard** | Money shown in ₭, ฿, $ or ¥ (today's internet rates). Stock value, units, today's sales, products expiring within 30 days, recent in/out movement chart, low-stock banner |
-| **Till (₭)** | Scan (camera or USB scanner), type a code, or search by name to add products. Change quantities; wholesale price applies automatically from its minimum quantity. Discount, cash or bank transfer, quick cash buttons and change due. **QR payment:** with Transfer / QR picked, the till shows the shop's bank QR with the total filled in, for the customer to scan with BCEL One, LDB, JDB or any LAO QR app (also full-screen to turn towards them); the cashier taps Charge once they see the payment. Charge is refused if stock is short. Receipt on screen and printable (58 mm thermal or A4 browser print), sequential receipt numbers, today's sales list, owner-only void that restores stock. **Packs:** scanning a carton's barcode adds the carton at its own price and takes size × units from stock. **Expiring price:** a product with a cheaper soon-to-expire batch gets a one-tap switch to sell from that batch. Receipts show the VAT included |
-| **Customers (☺)** | Name, phone and note; visits, money spent and last visit over all time; search; add and edit (anyone), delete (owner). The till has an optional customer box (type a name or phone, or ＋ to add one), and the receipt prints the name |
+| **Dashboard** | Money shown in ₭, ฿, $ or ¥ (the shop's exchange rates, or today's internet rate where none is set). Stock value, units, today's sales, products expiring within 30 days, recent in/out movement chart, low-stock banner |
+| **Till (₭)** | Scan (camera or USB scanner), type a code, or search by name to add products. Change quantities; wholesale price applies automatically from its minimum quantity. Discount, cash or bank transfer, quick cash buttons and change due. **QR payment:** with Transfer / QR picked, the till shows the shop's bank QR with the total filled in, for the customer to scan with BCEL One, LDB, JDB or any LAO QR app (also full-screen to turn towards them); the cashier taps Charge once they see the payment. Charge is refused if stock is short. Receipt on screen and printable on a **58 mm or 80 mm** receipt printer, picked under the receipt and remembered per device (it prints 48 / 72 mm wide, the area those printers can print), sequential receipt numbers, today's sales list, owner-only void that restores stock. **Packs:** scanning a carton's barcode adds the carton at its own price and takes size × units from stock. **Expiring price:** a product with a cheaper soon-to-expire batch gets a one-tap switch to sell from that batch. Receipts show the VAT included |
 | **Expiry (⏳)** | Every dated batch, soonest first: expired, then within 1 week / 1 month / 2 months (the owner picks how early to be warned), later. Once a day the open app can raise a phone/PC notification. The owner can set a lower price for one batch (₭ Price). Write off an expired batch in one tap. Lists consumables that have stock with no date yet. The nav shows a badge when something has expired |
-| **Inventory** | Add, edit and delete products; search; filter by consumable / non-consumable / expiring / expired; +/− stock buttons. Product fields: SKU, name, category, **unit** (can, bottle…), **packs** (📦: carton of 24 with its own barcode and price), **kind (consumable or non-consumable)**, barcode, quantity, **expiry date** (consumables), minimum, unit cost (typed in ₭, ฿, $ or ¥ and stored in ₭ at today's internet rate), **sell price, wholesale price and the quantity wholesale starts at** (all in ₭). |
+| **Inventory** | Add, edit and delete products; search; filter by consumable / non-consumable / expiring / expired / selling below cost; sort by name, SKU, expiry, newest, lowest stock or furthest below minimum; +/− stock buttons. Product fields: SKU, name, category, **unit** (can, bottle…), **packs** (📦: carton of 24 with its own barcode and price), **kind (consumable or non-consumable)**, barcode, quantity, **expiry date** (consumables), minimum, unit cost (typed in ₭, ฿, $ or ¥ and stored in ₭ at the shop's exchange rate; receiving stock at a new cost averages it with the stock already there, `026`), **sell price, wholesale price and the quantity wholesale starts at** (all in ₭). |
 | **Orders** | Inbound and outbound orders with several products each (`029`). Each product line is received (or sent) all at once or in parts, showing "N still to come"; an order can be closed early, and printed or exported as a signed purchase / delivery order. Only an order with nothing received yet can be deleted. Making, receiving and closing an order work offline: kept on the device and sent when the internet is back |
-| **Scanner** | Camera or USB/Bluetooth scanner. Modes: receive, ship, **count stock**, look up. Receiving and shipping can carry the **supplier or customer** (optional, kept for the next scans, names used before suggested; `031`), shown in the Movements report. Matches SKU (any case) or barcode, including GS1 codes (the expiry date in a GS1 DataMatrix or GS1-128 code is taken automatically). Receiving a consumable asks for its expiry date: type it (`1227`, `311227`, `31/12/2027`) or **📷 read it from a photo** of the package. **Boxes:** a carton's own barcode receives the carton (size × units). "Count as" picks *By barcode* (asks once per product, "single or which box?", when a box has no barcode or shares the single item's), *Single units* or *Boxes*. Unknown code → "📦 It's a box of a product" (link it to an existing product, so it never becomes a second product) or "Add as new product". A box may be linked **without knowing how many are inside**: those boxes wait, out of stock, under "Boxes waiting to be counted" on the dashboard until someone opens one and enters the count. **Count stock** (stocktake; not for cashiers): each scan adds to that product's count (1, or the box size) on a list kept on the device (`src/lib/count.js`, per shop) until applied or cleared; numbers can be typed over. Scanning the product's own barcode of a product with boxes asks "single or which box?" on every scan (last answer picked; a box's own barcode never asks), since one shelf holds loose units and boxes. The app's own number stays hidden while counting (a blind count). **Review** shows in the app / counted / difference; **Apply count** sends each difference as one stock change with reason "Count correction" through the offline queue (a difference, not "set to", so sales on other tills meanwhile still count). Only the products counted change, so a shop can count one shelf at a time. The dashboard's "below zero – Count" button opens it for that product. Limit: missing stock comes off the batch that expires soonest; extra stock is added without a date (no counting per batch yet) |
-| **Reports & export** | Inventory, sales, customers, expiry, orders and movements as PDF, print, Excel or CSV; currency converter (live rates) |
+| **Scanner** | Camera or USB/Bluetooth scanner. Every USB scan counts, even the same box twice in a row; the camera waits until the code has left its view for 0.7 s, because it sees one box many times a second. Receiving can record the batch no. and the delivery's unit cost in ₭, ฿, $ or ¥ (`027`: the movement keeps the currency, amount and rate). Modes: receive, ship, **count stock**, look up. Receiving and shipping can carry the **supplier or customer** (optional, kept for the next scans, names used before suggested; `031`), shown in the Movements report. Matches SKU (any case) or barcode, including GS1 codes (the expiry date in a GS1 DataMatrix or GS1-128 code is taken automatically). Receiving a consumable asks for its expiry date: type it (`1227`, `311227`, `31/12/2027`) or **📷 read it from a photo** of the package. **Boxes:** a carton's own barcode receives the carton (size × units). "Count as" picks *By barcode* (asks once per product, "single or which box?", when a box has no barcode or shares the single item's), *Single units* or *Boxes*. Unknown code → "📦 It's a box of a product" (link it to an existing product, so it never becomes a second product) or "Add as new product". A box may be linked **without knowing how many are inside**: those boxes wait, out of stock, under "Boxes waiting to be counted" on the dashboard until someone opens one and enters the count. **Count stock** (stocktake; not for cashiers): each scan adds to that product's count (1, or the box size) on a list kept on the device (`src/lib/count.js`, per shop) until applied or cleared; numbers can be typed over. Scanning the product's own barcode of a product with boxes asks "single or which box?" on every scan (last answer picked; a box's own barcode never asks), since one shelf holds loose units and boxes. The app's own number stays hidden while counting (a blind count). **Review** shows in the app / counted / difference; **Apply count** sends each difference as one stock change with reason "Count correction" through the offline queue (a difference, not "set to", so sales on other tills meanwhile still count). Only the products counted change, so a shop can count one shelf at a time. The dashboard's "below zero – Count" button opens it for that product. Limit: missing stock comes off the batch that expires soonest; extra stock is added without a date (no counting per batch yet) |
+| **Reports & export** | Inventory, sales, expiry, orders and movements as PDF, print, Excel or CSV. Movements shows the reason, the supplier or customer, and a delivery's cost currency and rate. Currency converter (live rates) |
 | **Automation** | Low-stock alerts; auto-reorder adds (minimum × 2 − stock) to the shop’s one open auto order when stock drops below minimum and the product is not already waiting on an inbound order |
-| **Shop & backup** | Plan and trial status, language, VAT rate (included in prices, default 10%, 0 = none), shop bank QR for payments, full ZIP backup, **import from a file** (CSV or Excel: products with stock, customers, or past sales; the columns are guessed from Loyverse's and our own headers and can be corrected on a matching screen, with a preview before anything is saved), erase all data (owner only, must type ERASE) |
+| **Shop & backup** | Plan and trial status, subscription payments, language, VAT rate (included in prices, default 10%, 0 = none), "allow selling expired stock" (off by default, `025`), **exchange rates** (kip per baht, dollar and yuan, typed by the owner; left empty, today's internet rate is used; `027`), shop bank QR for payments, staff and tills, full ZIP backup, **import from a file** (CSV or Excel: products with stock, or past sales; the columns are guessed from Loyverse's and our own headers and can be corrected on a matching screen, with a preview before anything is saved), erase all data (owner only, must type ERASE) |
 
 **Added since the end of October:**
 - **Product photos** (`014`), shown in the stock list and the till search. Stored in a private Supabase Storage bucket.
@@ -105,7 +105,16 @@ The app picks its backend automatically in `src/data/store.js`:
 - **Payment proof** (`012`): "I've paid" comes with a screenshot of the transfer.
 - **Light and dark mode**, in the app and the landing page.
 - Excel, PDF and print exports laid out as signed warehouse forms; the sale in progress survives a reload; a new app version takes over right away.
-- Removed: the on-device AI "identify product" (it crashed iPhone Safari), and exchange rates in Shop & backup (VAT stays).
+- Removed: the on-device AI "identify product" (it crashed iPhone Safari).
+- **Customers removed from the screens** (#48, 26 Nov): no Customers page, no customer box at the till, no customer import or report. The `customers` table and its data stay in the database. On hold (QA #9) until the owner says otherwise.
+
+**Added 28 Nov – 3 Dec:**
+- **QA fixes** (#52–#54, `025`): a reason for every removal, void and write-off; no expired stock at the till unless the owner allows it; one barcode per product; a warning when selling below cost; exports with real dates and times; an import summary with a download of the rejected rows.
+- **Average cost** (`026`) and **costs in baht, dollars or yuan** at the shop's own exchange rates (`027`).
+- **Only the newest server functions can be called** (`028`, `030`): the app's fallbacks to older versions were removed.
+- **Orders with several products** (`029`), received in parts, closed early, printed as signed forms, and made offline.
+- **Receipts on 58 or 80 mm paper** (#61), **every USB scan counts** (#60), **supplier / customer on movements** (`031`).
+- **Count stock** (#63), described under Scanner. A plain-words PDF guide for staff is kept outside the repo.
 
 **Language:** the whole interface is in **Lao and English**. A Lao-language browser gets Lao automatically; the header button and the setting in Shop & backup switch it instantly, and the choice is remembered. Prices show as whole kip (₭12,000, not ₭12,000.00). CSV and Excel column headers stay English so a shop can re-import its own file; PDF and print follow the app language.
 
@@ -188,12 +197,20 @@ scripts/backup.mjs, restore-check.mjs, schedule-backup.ps1  Backups and their da
 
 **Tables** (every one has `shop_id`):
 - `shops`: name, plan, plan_until.
-- `members`: user ↔ shop, role owner/staff.
-- `settings`: low_alert, auto_reorder.
-- `items`: qty ≥ 0, SKU unique per shop ignoring case.
+- `members`: user ↔ shop, role owner / manager / cashier (021; "staff" became manager).
+- `settings`: low_alert, auto_reorder, VAT rate, expiry warning days, exchange rates.
+- `items`: qty ≥ 0, SKU unique per shop ignoring case; cost, prices, unit, photo.
+- `lots` (002, 016–020): the dated and undated batches of a product, with batch no. and an optional lower price.
+- `packs` (006, 010): boxes and cartons of a product, with their own barcode, size and price; `pack_receipts`: boxes received, including ones still waiting to be counted.
+- `sales`, `sale_lines` (002): till sales and their lines; `tills` (003, 004): the devices allowed to sell, each with its own receipt letter.
 - `orders`: the header of an order: type in/out, supplier or customer, status pending/done/closed, auto flag.
 - `order_lines` (029): product, qty ordered, qty received so far, and the cost agreed when ordering.
-- `movements`: the stock history; it keeps the SKU even after the product is deleted.
+- `movements`: the stock history, with who (`created_by`) and when, the reason, batch, supplier or customer (031) and cost currency (027); it keeps the SKU even after the product is deleted.
+- `applied_ops` (003): ids of offline changes already applied, so a resend changes nothing.
+- `invites` (005): one-time codes for joining a shop as staff.
+- `customers` (007): kept, but no longer shown in the app (on hold).
+- `plans`, `payments`, `billing`, `platform_admins` (011): plans and prices, shop payments, Rapide's bank QR, and Rapide admins.
+- `deleted_rows` (022): what was deleted, so devices that download only changes also remove it.
 
 **Security:**
 - Row-level security: users only see shops they're members of.
@@ -202,10 +219,14 @@ scripts/backup.mjs, restore-check.mjs, schedule-backup.ps1  Backups and their da
 
 **Functions:**
 - `create_shop`
-- `adjust_stock`: locks the row, refuses negative stock, logs the movement, auto-reorders.
-- `set_stock`
+- `adjust_stock`: locks the row, refuses negative stock (except offline sends, flagged for a recount), logs the movement with its reason and supplier/customer, auto-reorders. Stock count corrections use it with reason `count`.
+- `set_stock`, `receive_pack`, `set_pack_size`
+- `create_sale`, `void_sale`, `write_off_lot` / `write_off_expiry`, `set_lot_price`, `change_lot_expiry`
 - `create_order`, `receive_order_line` (all or part of one line; the order is done when every line has all it ordered), `close_order`, `delete_order` (only while nothing was received).
+- `sync_changes` (022): rows changed since a device's last download.
 - `erase_shop_data`: owner only.
+
+When a function gains arguments, a new version is added beside the old one, the app calls only the newest, and the old one is closed to the app in a later migration (028, 030). Still open to close: 027's `adjust_stock` (13 arguments) and `receive_pack` (10 arguments), replaced by 031's versions.
 
 **Tests:** `npm run test:db` builds the database from every migration in an in-memory Postgres (PGlite) and checks shop isolation, stock rules, orders, automation, expiry batches, the till, offline sync, staff and cashier rights, billing and plan limits. CI runs it on every push.
 
@@ -271,7 +292,7 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 
 ## 9. The 7-week plan
 
-The full written plan is kept outside the repo; this table is the summary. **Where we are (2026-11-25):** the build side is ahead of the plan (most of weeks 1–5 is built), the selling side is behind: no pilot shops are set up yet, so the next weeks are about getting the app into real shops.
+The full written plan is kept outside the repo; this table is the summary. **Where we are (2026-12-04):** the build side is ahead of the plan (weeks 1–5 are mostly built, stock count included). The selling side is behind: no pilot business is set up and nobody pays. On 2 Dec the target changed from small shops to warehouses and distributors (section 0), so the "Sell" column now means finding those, and section 10 replaces the remaining "Build" rows.
 
 | Week | Build | Sell |
 |---|---|---|
@@ -287,7 +308,7 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 
 **Done:**
 - Vite project and module split; code on GitHub with an auto-deploying demo.
-- Database schema with row-level security, stock functions and 20 passing tests.
+- Database schema with row-level security and stock functions. `npm test` now runs **462 checks** (translations, front-end unit tests, and database tests in PGlite), all passing on 4 Dec 2026.
 - Accounts and shop creation (code ready, needs Supabase keys).
 - Firestore and WebSocket removed.
 - Trial / read-only billing logic.
@@ -304,7 +325,8 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 - **Installs as an app on Windows and Android.** One PWA build, no separate desktop project and no `.exe` to sign. The service worker precaches the shell, the fonts and the scanner (674 KB); the export libraries (~1.4 MB) are cached on first use instead, so installing over a phone connection stays small. Supabase responses are never cached, on purpose.
 - **Selling with no internet (`003_offline.sql`, `src/data/queue.js`, `cache.js`, `apply.js`).** Each device keeps a copy of its shop in IndexedDB and opens from it offline. Sales, voids, stock in/out and expiry write-offs are queued on the device, shown at once, and sent when the network returns, oldest first. The server files each at the device's time, so several tills' history lines up; a clock more than 5 minutes ahead is replaced by server time and flagged. Every queued piece carries a device id, so a resend changes nothing. Each device is a till (A, B, C…) with its own receipt numbers, so receipts printed offline never clash. An offline sale is never refused for stock (the goods are gone): stock may go below zero and the dashboard's Check list asks for a recount, along with sales at an old price and anything the server refused (Retry / Discard). Online sales are still refused below zero. Tested: 20 database checks, 8 unit checks, and an end-to-end run of the built app in headless Chrome against a Supabase stand-in (PGlite behind a small PostgREST imitation): online sale, offline reload, two offline sales while a second till sells online, an offline void, reconnect, and a server outage with Wi-Fi still up. **17/17 passed.** Not yet tried on two real phones.
 - **Backups that are checked, not assumed.** `npm run backup` dumps the live database to a file outside this repo; `npm run backup:verify` restores it into a throwaway database and fails if it is truncated, inconsistent or missing its users. A daily Windows task takes them, which also stops the free project pausing after a week idle.
-- **The till:** sell screen, cash and bank-QR payments, receipts (58 mm and A4), voids, customers, packs/cartons, expiring-batch prices, VAT.
+- **The till:** sell screen, cash and bank-QR payments, receipts (58 or 80 mm), voids, packs/cartons, expiring-batch prices, VAT.
+- **Stock work:** orders with several products received in parts (029), supplier / customer on movements (031), average cost and foreign-currency costs (026, 027), and **stock count mode** (a blind count, one shelf at a time, applied as differences).
 - **Staff:** cashier invites (code or link), Manager and Cashier roles, and a separate cashier site.
 - **Billing:** plans, 14-day trial then read-only, pay by bank QR with a screenshot, approval on the Rapide Admin screen, limits on tills, products, staff and photos.
 - **Hosting:** app, cashier site and landing page on Cloudflare Workers, deployed on every push to `master`.
@@ -312,9 +334,9 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 - Product photos, batch numbers, several shops per account, light/dark mode, smaller syncs (see section 4).
 
 **Not done yet:**
-- **Real shops.** No pilot shop uses the app yet, and no shop has paid.
+- **Real customers.** No business uses the app day to day yet, and nobody has paid.
 - **Real-device tests:** the camera, and offline selling on two real phones, have only been tested on a PC.
-- Customer credit sales, shifts with a cash count, partial refunds, Bluetooth thermal printing.
+- **Parked by the inventory-first direction** (only if a paying customer asks): customer credit sales, shifts with a cash count, partial refunds, Bluetooth thermal printing, and the customers screen (QA #9).
 - Applying migrations with the Supabase CLI against a separate staging project, rather than pasting SQL into the dashboard. This has to exist before real shop data is in the database.
 - An **off-machine** copy of the backups. Today they only live on one laptop, so a stolen or dead machine loses them; the folder needs to be inside OneDrive, a USB stick or similar.
 - Error tracking (Sentry), so a bug in a shop reaches us without a phone call.
@@ -329,9 +351,21 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 
 ## 10. Next steps
 
-1. **Check the live database is up to date:** every migration up to `031_movement_party.sql` must be applied on the Supabase project, or the workers.dev sites will fail on newer features.
-2. **Phone test:** on a cheap Android and an iPhone, scan real products at odd angles, read real expiry labels, and sell offline on two phones at once (airplane mode, sell, reconnect, compare with the cash count). The numbers in section 5 are from a PC.
-3. **Get the first pilot shops** (the plan's week 1–3 sales work): interview shop owners in Vientiane and set up 3–5 shops for free, in person.
-4. **Before real shop data:** off-machine backups, a staging Supabase project for migrations, and Sentry error tracking.
-5. **Still to build for the till:** customer credit sales, shifts with a cash count, partial refunds, Bluetooth thermal printing.
-6. Confirm the 10% VAT rules with the Department of Taxation before claiming tax compliance.
+The live database is at **031** (checked 3 Dec 2026); the next new migration is **032**.
+
+**Build order (inventory first, decided 4 Dec 2026):**
+1. **Show who made each stock change** in Movements and its export. Small: `movements.created_by` is already saved.
+2. **Locations:** sites (warehouses, branches) and bins inside them (e.g. `A-01-03`), and how many of each product is in each place; moving stock between places without changing totals; receiving and shipping can name a place. Migration `032`. The plan is in `tasks/todo.md`. Which batch sits in which place waits for step 3.
+3. **Only once a real warehouse or distributor uses the app and asks:** holding stock for outbound orders, then picking and sending out with the soonest-expiring batch first. Build these from how that customer actually works.
+4. Later: barcode and shelf labels, importing sales from other tills, long-range reports.
+
+**Housekeeping:**
+- **Close 027's old `adjust_stock` (13 arguments) and `receive_pack` (10 arguments)** to the app, once every device shows the Supplier box on the Scan page. Revoke, don't drop: 031 calls them. This becomes `033` if locations takes `032`. Ask the owner first, and check the live level read-only.
+- **The "Workers Builds: rapidepi" check fails on every PR** (it passes on `master` after a merge and doesn't affect the live sites). Worth finding out why.
+- **Receipt width:** revisit once the owner has a receipt printer (they first wanted the full 58 / 80 mm).
+
+**Before and alongside the building:**
+1. **Find the first real user**, a warehouse or distributor in Vientiane, and set them up for free in person. What they ask for decides step 3.
+2. **Phone test:** on a cheap Android and an iPhone, scan real products at odd angles, read real expiry labels, count stock, and sell offline on two phones at once. The numbers in section 5 are from a PC.
+3. **Before real business data:** off-machine backups, a staging Supabase project for migrations, and Sentry error tracking.
+4. **Waiting on others:** QA #17 (a VAT question when setting up a shop) waits for the Department of Taxation; confirm the 10% VAT rules before claiming tax compliance. QA #9 (customers) is on hold until the owner says otherwise.
