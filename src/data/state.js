@@ -15,6 +15,8 @@ export const state = {
   ulots: [], // no-date batches: a delivery with a batch no. but no date (019)
   sales: [], // last 30 days
   saleLines: [], // lines of those sales
+  locations: [], // places (032): { id, kind: site | bin, parent_id (a bin's site), code, name, retired_at }
+  places: [], // stock in a place (032): { item_id, location_id, qty }; the rest of a product is Not placed
   truncated: false, // true when the server held back older orders/movements
   online: navigator.onLine,
   savedAt: null, // when this copy came from the server (shown while offline)

@@ -484,6 +484,15 @@ dialog::backdrop {
   color: var(--warn);
 }
 /* Stock count: the counted number with its remove button beside it. */
+/* Places (032): each site, with its shelf spots set in under it. */
+.locsite {
+  border-top: 1px solid var(--edge);
+  margin-top: 10px;
+  padding-top: 4px;
+}
+.locbin {
+  padding-left: 20px;
+}
 .cntq {
   display: flex;
   gap: 8px;

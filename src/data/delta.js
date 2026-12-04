@@ -15,6 +15,8 @@ const LISTS = {
   packs: "packs",
   packReceipts: "pack_receipts",
   customers: "customers",
+  locations: "locations",
+  places: "item_places",
 };
 const DAY = 864e5;
 const t = (x) => new Date(x).getTime();
@@ -31,6 +33,8 @@ const SORT = {
   packs: oldest,
   packReceipts: oldest,
   customers: (a, b) => String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)),
+  locations: (a, b) => String(a.code).localeCompare(String(b.code)) || String(a.id).localeCompare(String(b.id)),
+  places: (a, b) => String(a.id).localeCompare(String(b.id)),
 };
 
 // Rows by id: changed ones replace or join, deleted ones leave.

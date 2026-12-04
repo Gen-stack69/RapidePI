@@ -35,6 +35,15 @@ function friendly(e) {
   if (/a reason is needed|unknown reason/i.test(m)) return err("err.needReason");
   if (/packs_count_before_price/i.test(m)) return err("err.packCountFirst");
   if (/a pack holds more than 1/i.test(m)) return err("err.packSize");
+  // 032: places
+  const ptaken = /place code taken: (.+)$/im.exec(m);
+  if (ptaken) return err("err.placeTaken", { code: ptaken[1] });
+  if (/a place needs a code/i.test(m)) return err("err.placeCode");
+  if (/a shelf spot needs a site/i.test(m)) return err("err.placeSite");
+  if (/unknown place/i.test(m)) return err("err.placeUnknown");
+  if (/place still holds stock/i.test(m)) return err("err.placeHolds");
+  if (/site still has shelf spots/i.test(m)) return err("err.placeHasSpots");
+  if (/can change places/i.test(m)) return err("err.noPerm");
   const imp = /import: (.+)$/im.exec(m);
   if (imp) return err("err.importSales", { why: imp[1] });
   if (/items_shop_sku_uidx|duplicate key/i.test(m)) return err("err.dupSku");
@@ -117,7 +126,7 @@ export async function openShop(m) {
 
 // What the copy on the device is made of; a copy from an older app version
 // is downloaded again rather than trusted.
-const SNAP_V = 3;
+const SNAP_V = 4;
 
 // Realtime: a change by another device in this shop is a cue to fetch what
 // changed (refresh), never the whole shop. After the connection drops and
@@ -129,7 +138,7 @@ function watch() {
   const filter = `shop_id=eq.${state.shop.id}`;
   let down = false;
   channel = sb.channel("shop-" + state.shop.id);
-  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers"])
+  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers", "locations", "item_places"])
     channel.on("postgres_changes", { event: "*", schema: "public", table, filter }, () => {
       if (table == "members") return loadPeople().then(emit, () => {});
       clearTimeout(reloadTimer);
@@ -197,7 +206,7 @@ export async function reload() {
   // The server's clock before reading: later changes are fetched from here
   // (refresh).
   const clock = await rpc("sync_changes", { p_shop: id, p_since: null });
-  const [items, orders, orderLines, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts] =
+  const [items, orders, orderLines, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts, locations, places] =
     await Promise.all([
     all(() => sel("items").order("sku")),
     // created_at alone is not unique, so id breaks ties and keeps paging stable.
@@ -218,6 +227,9 @@ export async function reload() {
     all(() => sel("customers").order("name").order("id")),
     // Every box still waiting to be counted, and the last 30 days' deliveries.
     all(() => sel("pack_receipts").or(`size.is.null,created_at.gte."${since}"`).order("created_at").order("id")),
+    // Places and what they hold (032): never capped, like products.
+    all(() => sel("locations").order("code").order("id")),
+    all(() => sel("item_places").order("id")),
   ]);
   server = {
     items: items.rows,
@@ -234,6 +246,8 @@ export async function reload() {
     packs: packs.rows,
     packReceipts: packReceipts.rows,
     customers: customers.rows,
+    locations: locations.rows,
+    places: places.rows,
     settings: settings || state.settings,
     truncated: [items, orders, orderLines, movements, sales, saleLines].some((r) => r.rows.length < r.total),
     cursor: clock?.now || null,
@@ -466,7 +480,7 @@ const costParams = (a) => ({
 // The same for a reason (025): a call without one is refused where one is needed.
 const reasonParams = (a) => ({ p_reason: a.reason ?? null, p_reason_text: a.reason_text ?? null });
 // Stock added straight away (product saved, products imported): every argument
-// of the newest adjust_stock (031), since the older versions are closed (028).
+// of the newest adjust_stock (032), since the older versions are closed (028).
 const stockParams = (item, delta, note, expiry) => ({
   p_item: item,
   p_delta: delta,
@@ -478,10 +492,14 @@ const stockParams = (item, delta, note, expiry) => ({
   ...reasonParams({}),
   ...costParams({}),
   p_party: "",
+  p_location: null,
 });
+// An active place of this shop (032), as check_place() asks; null for none.
+const placeOf = (id) => (!id ? null : state.locations.some((l) => l.id == id && !l.retired_at) ? id : fail("err.placeUnknown"));
 // Who the goods came from or went to (031), as typed on the Scan page.
 const partyOf = (party) => String(party || "").trim().slice(0, 200);
-export function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null, party = "") {
+/** location: the place (032) the stock goes into or comes from; null for none. */
+export function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null, party = "", location = null) {
   const r = (delta < 0 && note == "manual") || reason ? checkReason("remove", reason) : null;
   return queued("adjust", {
     item_id: id,
@@ -489,15 +507,16 @@ export function adjust(id, delta, note = "manual", expiry = null, reason = null,
     note,
     expiry: expiry || null,
     party: partyOf(party),
+    location: placeOf(location),
     ...(r ? { reason: r.code, reason_text: r.text } : {}),
     ...(delta > 0 ? costArg(cost) : {}),
   });
 }
 
 /** Boxes of a pack arrive: counted ones go into stock, others wait (receive_pack). */
-export function receivePack(packId, boxes, expiry = null, cost = null, party = "") {
+export function receivePack(packId, boxes, expiry = null, cost = null, party = "", location = null) {
   const p = state.packs.find((x) => x.id == packId) || fail("err.packNotFound");
-  return queued("box", { pack_id: p.id, item_id: p.item_id, boxes: +boxes, expiry: expiry || null, party: partyOf(party), ...costArg(cost) });
+  return queued("box", { pack_id: p.id, item_id: p.item_id, boxes: +boxes, expiry: expiry || null, party: partyOf(party), location: placeOf(location), ...costArg(cost) });
 }
 
 /** The batch / production number of the stock of one date (016). add: put
@@ -585,6 +604,7 @@ const SEND = {
       ...reasonParams(a),
       ...costParams(a),
       p_party: a.party ?? "",
+      p_location: a.location ?? null,
     }),
   box: (r, a) =>
     rpc("receive_pack", {
@@ -596,6 +616,7 @@ const SEND = {
       p_offline: r.offline,
       ...costParams(a),
       p_party: a.party ?? "",
+      p_location: a.location ?? null,
     }),
   batch: (r, a) => rpc("set_lot_batch", { p_item: a.item_id, p_expiry: a.expiry, p_batch: a.batch, p_add: a.add }),
   order: (r, a) =>
@@ -656,9 +677,9 @@ function applyRecord(db, r) {
       const s = db.sales.find((x) => x.client_id == a.sale_client_id);
       if (s) apply.voidSale(db, ctx, s);
     }
-    if (r.op == "adjust") apply.stockMove(db, { ...ctx, party: a.party }, a.item_id, a.delta, a.note, a.expiry);
+    if (r.op == "adjust") apply.stockMove(db, { ...ctx, party: a.party, location: a.location }, a.item_id, a.delta, a.note, a.expiry);
     if (r.op == "writeoff") apply.writeOff(db, ctx, a.item_id, a.expiry, a.qty, a.note);
-    if (r.op == "box") apply.receivePack(db, { ...ctx, party: a.party }, a.pack_id, a.boxes, a.expiry);
+    if (r.op == "box") apply.receivePack(db, { ...ctx, party: a.party, location: a.location }, a.pack_id, a.boxes, a.expiry);
     if (r.op == "batch") apply.setBatch(db, a.item_id, a.expiry, a.batch, a.add);
     if (r.op == "order" && !db.orders.some((o) => o.id == a.id)) {
       apply.createOrder(db, ctx, a);
@@ -690,6 +711,8 @@ async function rebuild() {
     packs: s.packs || [],
     packReceipts: s.packReceipts || [],
     customers: s.customers || [],
+    locations: s.locations || [],
+    places: s.places || [],
     shop: s.shop,
     truncated: s.truncated,
   });
@@ -707,6 +730,8 @@ async function rebuild() {
       sale_lines: state.saleLines,
       orders: state.orders,
       order_lines: state.orderLines,
+      locations: state.locations,
+      item_places: state.places,
       settings: { [state.shop.id]: state.settings },
     };
   for (const r of [...sentSince, ...queue]) applyRecord(db, r);
@@ -821,6 +846,17 @@ function deviceName() {
 }
 
 /** Owner: free a till's place, for a phone that is lost, broken or replaced. */
+// ---------- places (032) ----------
+/** Add a place (no id) or change one: { id, kind: "site" | "bin", parent, code, name }. */
+export async function saveLocation({ id = null, kind, parent = null, code, name = "" }) {
+  await rpc("save_location", { p_shop: state.shop.id, p_id: id, p_kind: kind, p_parent: parent, p_code: code, p_name: name });
+  await refresh();
+}
+export async function retireLocation(id) {
+  await rpc("retire_location", { p_id: id });
+  await refresh();
+}
+
 export async function retireTill(code) {
   await rpc("retire_till", { p_shop: state.shop.id, p_code: code });
   await refresh();

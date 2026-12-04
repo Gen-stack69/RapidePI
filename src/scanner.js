@@ -1,4 +1,4 @@
-import { $, E, toast, form, dateText, expiryNote, checkExpiry, batchField } from "./lib/util.js";
+import { $, E, num, toast, form, dateText, expiryNote, checkExpiry, batchField } from "./lib/util.js";
 import { t, errText } from "./i18n/index.js";
 import * as store from "./data/store.js";
 import { state, cashierUi } from "./data/store.js";
@@ -127,9 +127,23 @@ export function onScan(c, format) {
 let chosen = new Map(); // product id -> pack id, or "" for single units
 // unit: "auto" | "unit" | "box"; party: the supplier or customer typed for
 // this delivery (031); mode: receive, ship out, count or look up; review: the
-// stock count's review table is open. Kept here so a redraw of the screen
+// stock count's review table is open; place: the id of the place (032) stock
+// goes into or comes from, "" for none. Kept here so a redraw of the screen
 // keeps them. counted() redraws the count list after a scan (set by main.js).
-export const scanUi = { unit: "auto", party: "", mode: "in", review: false, counted: () => {} };
+export const scanUi = { unit: "auto", party: "", place: "", mode: "in", review: false, counted: () => {} };
+/** An active place by its code, whatever the case (032). */
+export const placeByCode = (code) => {
+  const c = String(code || "").trim().toLowerCase();
+  return (c && state.locations.find((l) => !l.retired_at && l.code.trim().toLowerCase() == c)) || null;
+};
+/** The Place box shows once a shop has a place besides its first site. */
+export const usesPlaces = () => state.locations.filter((l) => !l.retired_at).length > 1;
+// "A-01-03: 40 · B-02: 6": where a product's stock is.
+const whereIs = (itemId) =>
+  state.places
+    .filter((p) => p.item_id == itemId)
+    .map((p) => `${E(state.locations.find((l) => l.id == p.location_id)?.code || "?")}: ${num(+p.qty)}`)
+    .join(" · ");
 export function unitModeChanged() {
   scanUi.unit = $("#su")?.value || "auto";
   chosen = new Map();
@@ -184,6 +198,21 @@ async function handle(c, format) {
   // A QR that is no product is usually a link or a payment slip: show it, don't offer to add it.
   if (!it && camera.isQr(format))
     return log(`${kindTag(format)}<span class="mut">${t("scan.qrText", { text: `<b>${E(c.slice(0, 120))}</b>` })}</span>`);
+  // A shelf spot's or site's own code (032): the place for the next scans, or
+  // what it holds when looking up. A product with that code wins.
+  const place = !it && !cashierUi() && placeByCode(code);
+  if (place && m == "look") {
+    const here = state.places
+      .filter((p) => p.location_id == place.id)
+      .map((p) => `${E(state.items.find((i) => i.id == p.item_id)?.name || "?")} <b>${num(+p.qty)}</b>`)
+      .join(" · ");
+    return log(`${kindTag(format)}<span class="tag">${E(place.code)}</span> ${here || `<span class="mut">${t("scan.placeEmpty")}</span>`}`);
+  }
+  if (place && (m == "in" || m == "out")) {
+    scanUi.place = place.id;
+    if ($("#splace")) $("#splace").value = place.code;
+    return log(`${kindTag(format)}<span class="tag">${E(place.code)}</span> ${t("scan.placeSet")}`);
+  }
   // An unknown code is often a carton of something already here: offer to link
   // it as that product's box rather than make a second product of it.
   if (!it)
@@ -195,7 +224,8 @@ async function handle(c, format) {
       kindTag(format) +
       (scannedPack ? `<span class="tag">${E(packLabel(scannedPack))}</span> ` : "") +
       t("scan.inStock", { name: E(it.name), sku: E(it.sku), qty: `<b>${+it.qty}</b>` }) +
-        expTag(printed || nextExpiry(it.id)),
+        expTag(printed || nextExpiry(it.id)) +
+        (whereIs(it.id) ? ` <span class="mut">· ${whereIs(it.id)}</span>` : ""),
     );
   // "Count boxes" for a product with no box yet: offer to add one.
   if (!scannedPack && scanUi.unit == "box" && !packsOf(it).length)
@@ -267,9 +297,11 @@ async function handle(c, format) {
             ? $("#scost").value
             : { currency: cur, amount: $("#scost").value, rate: $("#srate")?.value };
     // Who the goods came from or went to, kept for the next scans (031).
-    const party = $("#sparty")?.value.trim() || "";
-    if (pack && m == "in") await store.receivePack(pack.id, n, expiry, cost, party);
-    else await store.adjust(it.id, (m == "in" ? 1 : -1) * n * (pack ? +pack.size : 1), "scan", expiry, null, cost, party);
+    const party = $("#sparty")?.value.trim() || "",
+      // The place it goes into or comes from (032), kept for the next scans.
+      loc = usesPlaces() ? scanUi.place || null : null;
+    if (pack && m == "in") await store.receivePack(pack.id, n, expiry, cost, party, loc);
+    else await store.adjust(it.id, (m == "in" ? 1 : -1) * n * (pack ? +pack.size : 1), "scan", expiry, null, cost, party, loc);
     if (batch) await store.setLotBatch(it.id, expiry, batch);
     const now = state.items.find((i) => i.id == it.id);
     if (pack && pack.size == null)
@@ -284,7 +316,9 @@ async function handle(c, format) {
         sign: m == "in" ? "+" : "−",
         q,
         qty: `<b>${+now.qty}</b>`,
-      })}</span>${expTag(expiry)}${m == "in" ? ` ${batchBtn(it.id, expiry, batch)}` : ""}`,
+      })}</span>${loc ? ` <span class="tag">${E(state.locations.find((l) => l.id == loc)?.code || "")}</span>` : ""}${expTag(expiry)}${
+        m == "in" ? ` ${batchBtn(it.id, expiry, batch)}` : ""
+      }`,
     );
   } catch (e) {
     log(`<span class="warn">${E(it.sku)}: ${E(errText(e))}</span>`);

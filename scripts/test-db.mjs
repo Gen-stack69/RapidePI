@@ -1864,6 +1864,116 @@ await ok("a stock count: missing and extra stock, each with reason count, sent t
   eq(await stockOf(pItem), before + 3, "qty");
 });
 await rejects("a cashier cannot apply a stock count", async () => countAdjust(R2, -1, "cnt-0003"));
+
+// ---------- 032: places that hold stock ----------
+console.log("\nPlaces that hold stock (032)");
+await applyMigration(db, "032_locations.sql");
+const mainOf = async (shop) => (await db.query("select id from locations where shop_id = $1 and code = 'MAIN'", [shop])).rows[0].id;
+const saveLoc = (user, kind, parent, code, name = "", id = null) =>
+  one(user, "select save_location($1, $2::uuid, $3, $4::uuid, $5, $6) id", [shopR, id, kind, parent, code, name]).then((r) => r.id);
+const lItem = (await one(R1, "insert into items (shop_id, sku, name, price) values ($1, 'LC-1', 'Beer', 9000) returning id", [shopR])).id;
+const placeAdjust = (user, delta, cid, loc, offline = false, reason = null) =>
+  one(
+    user,
+    "select adjust_stock($1, $2::numeric, 'scan', null::date, $3::text, null::timestamptz, $4, $5::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text, $6::uuid) q",
+    [lItem, delta, cid, offline, reason, loc],
+  );
+const placesOf = async () =>
+  (await as(R1, "select l.code, p.qty from item_places p join locations l on l.id = p.location_id where p.item_id = $1 order by l.code", [lItem])).rows
+    .map((r) => `${r.code}=${+r.qty}`)
+    .join(",");
+let siteW, binA, binB;
+await ok("every shop has a site Main, old shops and new ones", async () => {
+  await mainOf(shopR);
+  const s = (await one(B, "select create_shop('Shop L') id")).id;
+  eq((await one(B, "select count(*) n from locations where shop_id = $1 and code = 'MAIN' and kind = 'site'", [s])).n, 1, "new shop");
+});
+await ok("the owner adds a site and shelf spots in it", async () => {
+  siteW = await saveLoc(R1, "site", null, "W2", "Warehouse 2");
+  binA = await saveLoc(R1, "bin", siteW, "A-01");
+  binB = await saveLoc(R1, "bin", siteW, "B-01");
+});
+await rejects("a code is used once per shop, whatever the case", () => saveLoc(R1, "bin", siteW, "a-01"));
+await rejects("a shelf spot needs a site", () => saveLoc(R1, "bin", null, "C-01"));
+await rejects("a cashier cannot make places", () => saveLoc(R2, "bin", siteW, "C-02"));
+await ok("another shop cannot see the places", async () =>
+  eq((await as(B, "select count(*) n from locations where shop_id = $1", [shopR])).rows[0].n, 0, "seen"));
+await rejects("places cannot be written directly", () =>
+  as(R1, "insert into item_places (shop_id, item_id, location_id, qty) values ($1, $2, $3, 1)", [shopR, lItem, binA]));
+await ok("receiving into a shelf spot: the place holds it, and the movement names it", async () => {
+  await placeAdjust(R1, 10, "lc-in-0001", binA);
+  await placeAdjust(R1, 10, "lc-in-0001", binA); // sent again by the offline queue
+  await placeAdjust(R1, 6, "lc-in-0002", binB);
+  await placeAdjust(R1, 4, "lc-in-0003", null); // no place: Not placed
+  eq(await stockOf(lItem), 20, "qty");
+  eq(await placesOf(), "A-01=10,B-01=6", "places");
+  const m = await one(R1, "select l.code from movements m join locations l on l.id = m.location_id where m.item_id = $1 order by m.created_at, m.id limit 1", [lItem]);
+  eq(m.code, "A-01", "movement place");
+  eq((await one(R1, "select count(*) n from movements where item_id = $1 and location_id is null", [lItem])).n, 1, "no place, no name");
+});
+await ok("out with no place leaves Not placed first, then the fullest place", async () => {
+  await placeAdjust(R1, -5, "lc-out-0001", null, false, "damaged");
+  eq(await stockOf(lItem), 15, "qty");
+  eq(await placesOf(), "A-01=9,B-01=6", "4 not placed, then 1 from A-01");
+});
+await ok("out from a named place comes off that place", async () => {
+  await placeAdjust(R1, -7, "lc-out-0002", binB, false, "damaged");
+  await placeAdjust(R1, -7, "lc-out-0002", binB, false, "damaged"); // sent again
+  eq(await stockOf(lItem), 8, "qty");
+  eq(await placesOf(), "A-01=8", "6 from B-01, then 1 from A-01");
+});
+await ok("a sale trims the places too", async () => {
+  await sellR(R1, "lc-sale-0001", [{ item_id: lItem, qty: 3 }]);
+  eq(await placesOf(), "A-01=5", "places");
+});
+await ok("an offline sale below zero empties the places", async () => {
+  await placeAdjust(R1, -9, "lc-out-0003", null, true, "damaged");
+  eq(await stockOf(lItem), -4, "qty");
+  eq(await placesOf(), "", "places");
+});
+await ok("receiving into a place is capped by the stock there is", async () => {
+  await placeAdjust(R1, 6, "lc-in-0004", binA); // -4 + 6 = 2
+  eq(await placesOf(), "A-01=2", "places");
+});
+await ok("a write-off trims the places", async () => {
+  const exp = "2020-01-01";
+  await one(
+    R1,
+    "select adjust_stock($1, 3::numeric, 'scan', $2::date, 'lc-in-0005', null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text, $3::uuid) q",
+    [lItem, exp, binB],
+  );
+  eq(await placesOf(), "A-01=2,B-01=3", "before");
+  await one(R1, "select write_off_expiry($1, $2::date, null::numeric, 'expired', 'lc-wo-0001', null::timestamptz, 'expired'::text, null::text) q", [lItem, exp]);
+  eq(await stockOf(lItem), 2, "qty");
+  eq(await placesOf(), "A-01=2", "3 written off, taken from the fullest place");
+});
+await rejects("a place of another shop is refused", async () => placeAdjust(R1, 1, "lc-in-0006", await mainOf(shopA)));
+await rejects("a place holding stock cannot be retired", () => as(R1, "select retire_location($1)", [binA]));
+await rejects("a site with shelf spots cannot be retired", () => as(R1, "select retire_location($1)", [siteW]));
+await ok("an empty place is retired, and its code is free again", async () => {
+  await as(R1, "select retire_location($1)", [binB]);
+  await saveLoc(R1, "bin", siteW, "B-01");
+});
+await ok("the app from before 032 (14 arguments) still works, and its stock out still trims places", async () => {
+  await one(R1, "select adjust_stock($1, -1::numeric, 'scan', null::date, 'lc-old-0001', null::timestamptz, false, 'damaged'::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text) q", [lItem]);
+  eq(await placesOf(), "A-01=1", "places");
+});
+await ok("boxes received into a place", async () => {
+  const pk = (await one(R1, "insert into packs (shop_id, item_id, name, size, barcode) values ($1, $2, 'Crate', 12, 'LC-CRATE') returning id", [shopR, lItem])).id;
+  await as(R1, "select receive_pack($1, 2::numeric, null::date, 'lc-box-0001', null::timestamptz, false, null::numeric, null::text, null::numeric, null::numeric, ''::text, $2::uuid)", [pk, binA]);
+  eq(await placesOf(), "A-01=25", "24 more in A-01");
+});
+await ok("devices download places with the other changes", async () => {
+  const c = await one(R1, "select sync_changes($1, now() - interval '1 hour') c", [shopR]);
+  eq(c.c.locations.length >= 4, true, "locations");
+  eq(c.c.item_places.length, 1, "item_places");
+});
+await ok("erasing the shop's data keeps a site Main", async () => {
+  const s = (await one(B, "select create_shop('Shop E') id")).id;
+  await one(B, "select save_location($1, null, 'site', null, 'X', '') id", [s]);
+  await as(B, "select erase_shop_data($1)", [s]);
+  eq((await one(B, "select string_agg(code, ',') c from locations where shop_id = $1", [s])).c, "MAIN", "codes");
+});
 await ok("what the app queues for stock (remote.js SEND) names exactly the newest functions' arguments", async () => {
   const src = (await import("node:fs")).readFileSync(new URL("../src/data/remote.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const send = src.slice(src.indexOf("const SEND = {"), src.indexOf("\n};", src.indexOf("const SEND = {")));

@@ -1392,6 +1392,50 @@ const A = {
     await store.eraseAll();
     toast(t("msg.erased"));
   },
+  // ---- places (032) ----
+  // A site (el.dataset.kind "site") or a shelf spot in the site el.dataset.parent.
+  async locAdd(el) {
+    if (!needWrite()) return;
+    const kind = el.dataset.kind,
+      site = state.locations.find((l) => l.id == el.dataset.parent);
+    await form(
+      kind == "bin" ? t("loc.newBin", { site: site?.code || "" }) : t("loc.newSite"),
+      [
+        { k: "code", label: t("loc.code"), hint: t(kind == "bin" ? "loc.codeBinPh" : "loc.codeSitePh"), required: true },
+        { k: "name", label: t("loc.name") },
+      ],
+      t("btn.save"),
+      "",
+      (f) => store.saveLocation({ kind, parent: site?.id || null, code: f.code, name: f.name }),
+    );
+  },
+  async locEdit(el) {
+    if (!needWrite()) return;
+    const l = state.locations.find((x) => x.id == el.dataset.id);
+    if (!l) return;
+    const sites = state.locations.filter((x) => x.kind == "site" && !x.retired_at);
+    await form(
+      t("loc.edit", { code: l.code }),
+      [
+        { k: "code", label: t("loc.code"), value: l.code, required: true },
+        { k: "name", label: t("loc.name"), value: l.name || "" },
+        ...(l.kind == "bin"
+          ? [{ k: "parent", label: t("loc.site"), type: "select", value: l.parent_id, options: sites.map((x) => [x.id, x.code + (x.name ? " · " + x.name : "")]) }]
+          : []),
+      ],
+      t("btn.save"),
+      "",
+      (f) => store.saveLocation({ id: l.id, kind: l.kind, parent: f.parent || null, code: f.code, name: f.name }),
+    );
+  },
+  async locRetire(el) {
+    if (!needWrite()) return;
+    const l = state.locations.find((x) => x.id == el.dataset.id);
+    if (!l || !confirm(t("ask.retirePlace", { code: l.code }))) return;
+    await store.retireLocation(l.id);
+    if (scanner.scanUi.place == l.id) scanner.scanUi.place = "";
+    toast(t("msg.placeRetired", { code: l.code }));
+  },
   async retireTill(el) {
     const code = el.dataset.code;
     if (!confirm(t("ask.retireTill", { code }))) return;
@@ -1480,7 +1524,8 @@ function syncScanView() {
   for (const l of [$("#sexpl"), $("#sbatchl"), $("#scostl")]) if (l) l.hidden = m != "in";
   // Supplier when receiving, customer when shipping out (031).
   if ($("#spartyl")) $("#spartyl").hidden = m == "look" || m == "count";
-  // The stock count's list, only while counting.
+  // The place, when receiving or shipping out (032).
+  if ($("#splacel")) $("#splacel").hidden = m == "look" || m == "count";
   if ($("#spartyt")) $("#spartyt").textContent = t(m == "out" ? "scan.customer" : "scan.supplier");
   // The stock count's list, only while counting.
   if ($("#cnt")) $("#cnt").hidden = m != "count";
@@ -1576,6 +1621,15 @@ const INPUT = {
   // Typed by hand: like the date, it is for the next product scanned.
   scanBatch: () => scanner.dateTyped(),
   scanParty: (el) => (scanner.scanUi.party = el.value),
+  // A place's code, typed or picked (032). An unknown one is said, and cleared.
+  scanPlace(el) {
+    const p = scanner.placeByCode(el.value);
+    scanner.scanUi.place = p?.id || "";
+    if (el.value.trim() && !p) {
+      toast(t("err.placeUnknown"), true);
+      el.value = "";
+    } else if (p) el.value = p.code;
+  },
   // Stock count: a number typed over what was scanned.
   countSet(el) {
     const shop = state.shop.id,
@@ -1617,7 +1671,7 @@ document.addEventListener("change", (ev) => {
   const k = ev.target.dataset?.input;
   if (k && !allowed(CASHIER_INPUTS, k)) return;
   if (
-    ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "scanCur", "countSet", "dashCur", "ordType", "ordCur"].includes(k) ||
+    ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "scanCur", "scanPlace", "countSet", "dashCur", "ordType", "ordCur"].includes(k) ||
     (k == "conv" && ev.target.tagName == "SELECT")
   )
     run(INPUT[k], ev.target);

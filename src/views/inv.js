@@ -4,6 +4,7 @@ import { isOwner, cashierUi, photoSrc } from "../data/store.js";
 import { waitingBoxes } from "../data/fields.js";
 import { status, undatedBatches } from "../lib/expiry.js";
 import { SIGN } from "../lib/rates.js";
+import { unplaced } from "../data/apply.js";
 
 // q: search text. f: all | consumable | durable | soon | expired | loss. s: sort order (SORTS)
 // open: products whose batch list is rolled down (kept while the list redraws).
@@ -38,10 +39,20 @@ export const wBelowCost = (i) => +i.cost > 0 && +i.price_wholesale > 0 && +i.pri
 
 const when = (l) => (l.expiry ? `${t("exp.short")} ${dateText(l.expiry)}${expiryNote(l.expiry)}` : t("inv.noDate"));
 
+// Where a product's stock is (032): its places, by code, and what is in none.
+function placesOf(s) {
+  const code = new Map(s.locations.map((l) => [l.id, l.code])),
+    by = new Map();
+  for (const p of s.places) (by.get(p.item_id) || by.set(p.item_id, []).get(p.item_id)).push({ code: code.get(p.location_id) || "?", qty: +p.qty });
+  for (const list of by.values()) list.sort((a, b) => a.code.localeCompare(b.code));
+  return by;
+}
+
 export function rows(s) {
   const q = ui.q.toLowerCase(),
     next = firstExpiry(s),
     bats = batchesOf(s),
+    where = placesOf(s),
     pass = (i) => {
       const e = next.get(i.id);
       switch (ui.f) {
@@ -61,7 +72,7 @@ export function rows(s) {
     L = s.items.filter(
       (i) =>
         pass(i) &&
-        [i.sku, i.name, i.category, i.barcode, ...(bats.get(i.id) || []).map((l) => l.batch || "")]
+        [i.sku, i.name, i.category, i.barcode, ...(bats.get(i.id) || []).map((l) => l.batch || ""), ...(where.get(i.id) || []).map((p) => p.code)]
           .join(" ")
           .toLowerCase()
           .includes(q),
@@ -121,8 +132,14 @@ export function rows(s) {
                 )}</button>`}</span></div>`,
             ).join("")}${ro ? "" : `<p class="mt"><a href="#exp" data-act="expFor" data-sku="${E(i.sku)}">${t("inv.openExpiry")}</a></p>`}</div></div></td></tr>`
           : "";
+    // "A-01-03: 40 · Not placed: 60", for a product with stock in a place.
+    const P = where.get(i.id) || [],
+      rest = unplaced(s.places, i),
+      placed = P.length
+        ? `<br><small class="mut">📍 ${P.map((p) => `${E(p.code)}: ${num(p.qty)}`).join(" · ")}${rest > 0 ? ` · ${t("loc.unplaced")}: ${num(rest)}` : ""}</small>`
+        : "";
     const pic = photoSrc(i),
-      name = `${E(i.name)} <span class="tag ${kind}">${t("kind." + kind)}</span>${packs ? "<br>" + packs : ""}${lines}`;
+      name = `${E(i.name)} <span class="tag ${kind}">${t("kind." + kind)}</span>${packs ? "<br>" + packs : ""}${lines}${placed}`;
     const cost =
       fmt(i.cost) +
       (i.cost_currency && i.cost_currency != "LAK" ? `<br><small class="mut">${SIGN[i.cost_currency]}${num(i.cost_orig)}</small>` : "");
