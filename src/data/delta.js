@@ -17,6 +17,7 @@ const LISTS = {
   customers: "customers",
   locations: "locations",
   places: "item_places",
+  transfers: "transfers",
 };
 const DAY = 864e5;
 const t = (x) => new Date(x).getTime();
@@ -35,6 +36,7 @@ const SORT = {
   customers: (a, b) => String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)),
   locations: (a, b) => String(a.code).localeCompare(String(b.code)) || String(a.id).localeCompare(String(b.id)),
   places: (a, b) => String(a.id).localeCompare(String(b.id)),
+  transfers: newest,
 };
 
 // Rows by id: changed ones replace or join, deleted ones leave.
@@ -46,7 +48,7 @@ function merge(rows, changed, gone) {
 }
 
 /** server: the copy ({items, lots, ulots, sales, …}). ch: sync_changes()'s
- * answer. now: for the 30-day window of sales, sale lines and movements. */
+ * answer. now: for the 30-day window of sales, sale lines, movements and moves. */
 export function mergeChanges(server, ch, now = Date.now()) {
   const gone = new Map();
   for (const d of ch.deleted || []) (gone.get(d.t) || gone.set(d.t, new Set()).get(d.t)).add(d.id);
@@ -63,6 +65,7 @@ export function mergeChanges(server, ch, now = Date.now()) {
   out.movements = out.movements.filter(recent);
   out.sales = out.sales.filter(recent);
   out.saleLines = out.saleLines.filter(recent);
+  out.transfers = out.transfers.filter(recent);
   out.packReceipts = out.packReceipts.filter((r) => r.size == null || recent(r));
 
   if (ch.settings) out.settings = ch.settings;

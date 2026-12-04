@@ -5,6 +5,7 @@ import { waitingBoxes } from "../data/fields.js";
 import { status, undatedBatches } from "../lib/expiry.js";
 import { SIGN } from "../lib/rates.js";
 import { unplaced } from "../data/apply.js";
+import { usesPlaces } from "../scanner.js";
 
 // q: search text. f: all | consumable | durable | soon | expired | loss. s: sort order (SORTS)
 // open: products whose batch list is rolled down (kept while the list redraws).
@@ -132,12 +133,17 @@ export function rows(s) {
                 )}</button>`}</span></div>`,
             ).join("")}${ro ? "" : `<p class="mt"><a href="#exp" data-act="expFor" data-sku="${E(i.sku)}">${t("inv.openExpiry")}</a></p>`}</div></div></td></tr>`
           : "";
-    // "A-01-03: 40 · Not placed: 60", for a product with stock in a place.
+    // "A-01-03: 40 · Not placed: 60", for a product with stock in a place,
+    // and a Move button (033) once the shop has places to move between.
     const P = where.get(i.id) || [],
       rest = unplaced(s.places, i),
-      placed = P.length
-        ? `<br><small class="mut">📍 ${P.map((p) => `${E(p.code)}: ${num(p.qty)}`).join(" · ")}${rest > 0 ? ` · ${t("loc.unplaced")}: ${num(rest)}` : ""}</small>`
-        : "";
+      mv = !ro && usesPlaces() && (P.length || rest > 0),
+      placed =
+        P.length || mv
+          ? `<br><small class="mut">📍 ${[...P.map((p) => `${E(p.code)}: ${num(p.qty)}`), ...(rest > 0 ? [`${t("loc.unplaced")}: ${num(rest)}`] : [])].join(" · ")}</small>${
+              mv ? ` <button class="g mv" data-act="placeMove" data-id="${id}">⇄ ${t("loc.move")}</button>` : ""
+            }`
+          : "";
     const pic = photoSrc(i),
       name = `${E(i.name)} <span class="tag ${kind}">${t("kind." + kind)}</span>${packs ? "<br>" + packs : ""}${lines}${placed}`;
     const cost =

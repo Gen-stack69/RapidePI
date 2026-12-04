@@ -35,6 +35,7 @@ export const {
   retireTill,
   saveLocation,
   retireLocation,
+  moveStock,
   joinShop,
   savePack,
   deletePack,

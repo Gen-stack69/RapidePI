@@ -1515,5 +1515,84 @@ await ok("count: applying a difference leaves the stock at the count, with reaso
   eq([d.items[0].qty, d.movements.at(-1).reason_code].join("|"), "21|count", "extra stock found");
 });
 
+// ---------- 033: moving between places, counting one shelf, reports ----------
+const placesDb = () => {
+  const shopId = "s",
+    site = AP.mainSite(shopId),
+    d = { items: [{ id: "b", shop_id: shopId, sku: "B", name: "Beer", unit: "can", qty: 0, price: 9, cost: 5, min_qty: 0 }], packs: [], lots: [], ulots: [], movements: [], sales: [], sale_lines: [], orders: [], order_lines: [], customers: [], locations: [site], item_places: [], transfers: [], settings: { [shopId]: {} } },
+    ctx = { shopId, at: "2026-12-04T10:00:00Z", userId: "u1" },
+    A = AP.saveLocation(d, ctx, { kind: "bin", parent: site.id, code: "A-01" }),
+    B = AP.saveLocation(d, ctx, { kind: "bin", parent: site.id, code: "B-01" });
+  return { d, ctx, A, B, at: () => d.item_places.map((p) => `${d.locations.find((l) => l.id == p.location_id).code}=${p.qty}`).sort().join(",") };
+};
+const code = (fn) => {
+  try {
+    fn();
+  } catch (x) {
+    return x.code;
+  }
+  return "";
+};
+await ok("move (= 033 move_stock): between places and Not placed, the total stays, never more than held", () => {
+  const { d, ctx, A, B, at } = placesDb();
+  AP.stockMove(d, { ...ctx, location: A }, "b", 10, "scan");
+  AP.stockMove(d, ctx, "b", 4, "scan");
+  AP.moveStock(d, ctx, { item_id: "b", from: A, to: B, qty: 3 });
+  eq(at(), "A-01=7,B-01=3", "A to B");
+  AP.moveStock(d, ctx, { item_id: "b", from: null, to: B, qty: 4 });
+  eq(at(), "A-01=7,B-01=7", "Not placed to B");
+  AP.moveStock(d, ctx, { item_id: "b", from: A, to: null, qty: 7 });
+  eq(at(), "B-01=7", "A emptied to Not placed");
+  eq(d.items[0].qty, 14, "total unchanged");
+  eq(d.movements.length, 2, "no movement for a move");
+  eq(d.transfers.map((x) => x.qty).join(","), "7,4,3", "moves kept, newest first");
+  eq(code(() => AP.moveStock(d, ctx, { item_id: "b", from: B, to: A, qty: 8 })), "err.placeShort", "more than held");
+  eq(code(() => AP.moveStock(d, ctx, { item_id: "b", from: B, to: B, qty: 1 })), "err.placeSame", "same place");
+  eq(code(() => AP.moveStock(d, ctx, { item_id: "b", from: B, to: "nope", qty: 1 })), "err.placeUnknown", "unknown place");
+  eq(code(() => AP.moveStock(d, ctx, { item_id: "b", from: B, to: A, qty: 0 })), "err.qtyPositive", "zero");
+});
+await ok("an order line received into a place, and shipped from one (= 033 receive_order_line)", () => {
+  const { d, ctx, A, at } = placesDb();
+  AP.createOrder(d, ctx, { id: "o1", type: "in", party: "", lines: [{ id: "l1", item_id: "b", qty: 5 }] });
+  AP.receiveLine(d, { ...ctx, location: A }, { line_id: "l1", qty: 5 });
+  AP.createOrder(d, ctx, { id: "o2", type: "out", party: "", lines: [{ id: "l2", item_id: "b", qty: 2 }] });
+  AP.stockMove(d, ctx, "b", 3, "scan");
+  AP.receiveLine(d, { ...ctx, location: A }, { line_id: "l2", qty: 2 });
+  eq(`${at()} | ${d.items[0].qty}`, "A-01=3 | 6", "into A, then 2 out of A");
+});
+await ok("counting one shelf: the review compares with the shelf; extra comes from Not placed first", () => {
+  const { d, A } = placesDb();
+  d.items[0].qty = 10;
+  d.item_places.push({ id: "p", item_id: "b", location_id: A, qty: 4 });
+  const [r] = CT.diffs([{ id: "b", n: 9 }], d.items, (it) => AP.heldIn(d.item_places, it, A));
+  eq(`${r.sys}>${r.counted}=${r.diff}`, "4>9=5", "against the shelf");
+  eq(JSON.stringify(CT.shelfFix(5, AP.unplaced(d.item_places, d.items[0]))), '{"move":5,"adjust":0}', "all from Not placed");
+  eq(JSON.stringify(CT.shelfFix(8, 6)), '{"move":6,"adjust":2}', "the rest is new stock");
+  eq(JSON.stringify(CT.shelfFix(-2, 6)), '{"move":0,"adjust":-2}', "less: a loss from the shelf");
+  eq(JSON.stringify(CT.shelfFix(3, -1)), '{"move":0,"adjust":3}', "nothing Not placed");
+});
+await ok("stock by place report: each place, then Not placed, and the moves; Movements has a Place column", () => {
+  const { d, ctx, A, B } = placesDb();
+  AP.stockMove(d, { ...ctx, location: A }, "b", 10, "scan");
+  AP.stockMove(d, ctx, "b", 5, "scan");
+  AP.moveStock(d, ctx, { item_id: "b", from: A, to: B, qty: 4 });
+  const s = { ...d, places: d.item_places, shop: { name: "Shop" }, user: { id: "u1", email: "me@x.la" } },
+    R = report(s, "Places", new Date(2026, 11, 4));
+  eq(R.no, "LOC-20261204", "doc no.");
+  eq(R.tables[0].groups.map((g) => `${g.title}:${g.total[4]}`).join("|"), "A-01 (MAIN):6|B-01 (MAIN):4|Not placed:5", "groups");
+  eq(R.tables[0].grand[4], 15, "grand total");
+  eq(R.tables[1].groups[0].rows.map((r) => r.slice(4).join("/")).join("|"), "A-01/B-01/4/me@x.la", "moves");
+  eq(R.summary.map((x) => x[1]).join(","), "2,10,5,1", "summary");
+  const M = report({ ...s, movements: d.movements }, "Movements");
+  const pc = M.tables[1].cols.findIndex((c) => c.h == "Place");
+  eq(M.tables[1].groups[0].rows.map((r) => r[pc]).join(","), "A-01,", "place column");
+});
+await ok("moves between places merge into the copy, last 30 days only (sync_changes 033)", async () => {
+  const { mergeChanges } = await import("../src/data/delta.js");
+  const now = Date.parse("2026-12-04T10:00:00Z"),
+    out = mergeChanges({ items: [], transfers: [{ id: "old", created_at: "2026-10-01T00:00:00Z" }] }, { transfers: [{ id: "t1", created_at: "2026-12-04T09:00:00Z" }] }, now);
+  eq(out.transfers.map((x) => x.id).join(","), "t1", "new kept, old dropped");
+});
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
 process.exit(fails ? 1 : 0);

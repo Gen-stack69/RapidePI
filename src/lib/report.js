@@ -11,7 +11,7 @@
 // Quantities are only added up when the rows share one unit: 12 boxes and
 // 3 cartons do not make 15 of anything.
 import { t } from "../i18n/index.js";
-import { saleNo } from "../data/apply.js";
+import { saleNo, unplaced } from "../data/apply.js";
 import { daysLeft, status, SOON_DAYS } from "./expiry.js";
 import { colName } from "./xlsxw.js";
 
@@ -31,9 +31,10 @@ export const dmyhm = (x) => {
 };
 
 // Document number prefix: STK-20261120.
-const PREFIX = { Inventory: "STK", Sales: "SAL", Expiry: "EXP", Orders: "ORD", Movements: "MOV" };
+const PREFIX = { Inventory: "STK", Sales: "SAL", Expiry: "EXP", Orders: "ORD", Movements: "MOV", Places: "LOC" };
 const SIGN = {
   Inventory: ["counted", "whHead", "stockAcct"],
+  Places: ["counted", "whHead", "stockAcct"],
   Expiry: ["counted", "whHead", "stockAcct"],
   Orders: ["prepared", "whHead", "stockAcct"],
   Movements: ["prepared", "whHead", "stockAcct"],
@@ -56,6 +57,17 @@ export const whoShort = (s, id) => {
   if (id == s.user?.id) return t("sys.you");
   const w = whoOf(s, id);
   return w.includes("@") ? w.split("@")[0] : "";
+};
+/** A place's code by id ("" for none: Not placed, 033). */
+export const placeCode = (s, id) => (!id ? "" : (s.locations || []).find((l) => l.id == id)?.code || "?");
+/** The places in reading order: each site, then its shelf spots, by code. */
+export const placeOrder = (s) => {
+  const live = (s.locations || []).filter((l) => !l.retired_at),
+    byCode = (a, b) => String(a.code).localeCompare(String(b.code));
+  return live
+    .filter((l) => l.kind == "site")
+    .sort(byCode)
+    .flatMap((site) => [site, ...live.filter((l) => l.parent_id == site.id).sort(byCode)]);
 };
 const sum = (rows, i) => rows.reduce((a, r) => a + (+r[i] || 0), 0);
 const oneUnit = (units) => new Set(units.map((u) => String(u || "").trim().toLowerCase())).size <= 1;
@@ -400,6 +412,7 @@ const BUILD = {
         col("in", "n"),
         col("out", "n"),
         col("party"),
+        col("place"),
         col("unitCost", "m"),
         col("costOrig"),
         col("note"),
@@ -414,6 +427,7 @@ const BUILD = {
           inQ(m) || "",
           outQ(m) || "",
           m.party || "",
+          placeCode(s, m.location_id),
           m.unit_cost != null ? +m.unit_cost : "",
           // "฿4 × 750": what was paid in another currency, and at what rate (027).
           m.cost_currency ? `${{ THB: "฿", USD: "$", CNY: "¥" }[m.cost_currency] || m.cost_currency}${+m.cost_orig} × ${+m.cost_rate}` : "",
@@ -430,6 +444,54 @@ const BUILD = {
         { title: t("rp.detail"), cols: detCols, groups: [{ title: "", rows: detRows, total: tot(detRows, [4, 5], detCols.length) }], grand: null },
       ],
       summary: [[t("rp.s.moves"), list.length, "n"]],
+    };
+  },
+
+  // Stock by place (033): what each place holds, what is in none, and the
+  // moves between places of the last 30 days.
+  Places(s) {
+    const byId = new Map(s.items.map((i) => [i.id, i])),
+      places = (s.places || []).filter((p) => byId.has(p.item_id)),
+      cols = [col("no", "c"), col("sku"), col("name"), col("unit", "c"), col("qty", "n")],
+      n = cols.length,
+      group = (title, list) => {
+        const rows = number(list.sort((a, b) => byName(a.it, b.it)).map((x) => [x.it.sku, x.it.name, x.it.unit || "", x.qty]));
+        return { title, rows, total: totalRow(n, t("rp.total"), { 4: oneUnit(list.map((x) => x.it.unit)) ? sum(rows, 4) : null }) };
+      };
+    const groups = placeOrder(s)
+      .map((l) => {
+        const site = l.kind == "bin" && (s.locations || []).find((x) => x.id == l.parent_id);
+        return group(
+          (site ? `${l.code} (${site.code})` : l.code) + (l.name ? " · " + l.name : ""),
+          places.filter((p) => p.location_id == l.id).map((p) => ({ it: byId.get(p.item_id), qty: +p.qty })),
+        );
+      })
+      .filter((g) => g.rows.length);
+    const rest = s.items.map((it) => ({ it, qty: unplaced(places, it) })).filter((x) => x.qty > 0);
+    if (rest.length) groups.push(group(t("loc.unplaced"), rest));
+    const all = groups.flatMap((g) => g.rows),
+      units = [...places.map((p) => byId.get(p.item_id).unit), ...rest.map((x) => x.it.unit)],
+      moves = [...(s.transfers || [])].filter((x) => byId.has(x.item_id)).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))),
+      none = t("loc.unplaced"),
+      mvCols = [col("no", "c"), col("date", "c"), col("sku"), col("name"), col("from"), col("to"), col("qty", "n"), col("user")],
+      mvRows = number(
+        moves.map((x) => {
+          const it = byId.get(x.item_id);
+          return [dmyhm(x.created_at), it.sku, it.name, placeCode(s, x.from_location_id) || none, placeCode(s, x.to_location_id) || none, +x.qty, whoOf(s, x.created_by)];
+        }),
+      );
+    return {
+      period: moves.length ? `${dmy(moves[0].created_at)} – ${dmy(new Date())}` : "",
+      tables: [
+        { cols, groups, grand: groups.length > 1 ? totalRow(n, t("rp.grand"), { 4: oneUnit(units) ? sum(all, 4) : null }) : null },
+        ...(mvRows.length ? [{ title: t("rp.moves"), cols: mvCols, groups: [{ title: "", rows: mvRows, total: null }], grand: null }] : []),
+      ],
+      summary: [
+        [t("rp.s.places"), groups.length - (rest.length ? 1 : 0), "n"],
+        [t("rp.s.inPlaces"), places.reduce((a, p) => a + +p.qty, 0), "n"],
+        [t("rp.s.unplaced"), rest.reduce((a, x) => a + x.qty, 0), "n"],
+        [t("rp.s.transfers"), moves.length, "n"],
+      ],
     };
   },
 };

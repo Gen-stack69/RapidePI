@@ -43,7 +43,11 @@ function friendly(e) {
   if (/unknown place/i.test(m)) return err("err.placeUnknown");
   if (/place still holds stock/i.test(m)) return err("err.placeHolds");
   if (/site still has shelf spots/i.test(m)) return err("err.placeHasSpots");
-  if (/can change places/i.test(m)) return err("err.noPerm");
+  if (/can change places|can move stock/i.test(m)) return err("err.noPerm");
+  // 033
+  const short = /not enough in that place: (\S+)/i.exec(m);
+  if (short) return err("err.placeShort", { n: +short[1] });
+  if (/same place/i.test(m)) return err("err.placeSame");
   const imp = /import: (.+)$/im.exec(m);
   if (imp) return err("err.importSales", { why: imp[1] });
   if (/items_shop_sku_uidx|duplicate key/i.test(m)) return err("err.dupSku");
@@ -126,7 +130,7 @@ export async function openShop(m) {
 
 // What the copy on the device is made of; a copy from an older app version
 // is downloaded again rather than trusted.
-const SNAP_V = 4;
+const SNAP_V = 5;
 
 // Realtime: a change by another device in this shop is a cue to fetch what
 // changed (refresh), never the whole shop. After the connection drops and
@@ -138,7 +142,7 @@ function watch() {
   const filter = `shop_id=eq.${state.shop.id}`;
   let down = false;
   channel = sb.channel("shop-" + state.shop.id);
-  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers", "locations", "item_places"])
+  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers"])
     channel.on("postgres_changes", { event: "*", schema: "public", table, filter }, () => {
       if (table == "members") return loadPeople().then(emit, () => {});
       clearTimeout(reloadTimer);
@@ -206,7 +210,7 @@ export async function reload() {
   // The server's clock before reading: later changes are fetched from here
   // (refresh).
   const clock = await rpc("sync_changes", { p_shop: id, p_since: null });
-  const [items, orders, orderLines, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts, locations, places] =
+  const [items, orders, orderLines, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts, locations, places, transfers] =
     await Promise.all([
     all(() => sel("items").order("sku")),
     // created_at alone is not unique, so id breaks ties and keeps paging stable.
@@ -230,6 +234,8 @@ export async function reload() {
     // Places and what they hold (032): never capped, like products.
     all(() => sel("locations").order("code").order("id")),
     all(() => sel("item_places").order("id")),
+    // Moves between places (033): the last 30 days, like movements.
+    all(() => sel("transfers").gte("created_at", since).order("created_at", { ascending: false }).order("id"), CAP.movements),
   ]);
   server = {
     items: items.rows,
@@ -248,8 +254,9 @@ export async function reload() {
     customers: customers.rows,
     locations: locations.rows,
     places: places.rows,
+    transfers: transfers.rows,
     settings: settings || state.settings,
-    truncated: [items, orders, orderLines, movements, sales, saleLines].some((r) => r.rows.length < r.total),
+    truncated: [items, orders, orderLines, movements, sales, saleLines, transfers].some((r) => r.rows.length < r.total),
     cursor: clock?.now || null,
   };
   sentSince = [];
@@ -631,6 +638,16 @@ const SEND = {
       p_client_id: r.id,
       p_at: r.at,
       p_offline: r.offline,
+      p_location: a.location ?? null,
+    }),
+  move: (r, a) =>
+    rpc("move_stock", {
+      p_item: a.item_id,
+      p_from: a.from ?? null,
+      p_to: a.to ?? null,
+      p_qty: a.qty,
+      p_client_id: r.id,
+      p_at: r.at,
     }),
   close: (r, a) => rpc("close_order", { p_order: a.order_id }),
   writeoff: (r, a) =>
@@ -685,7 +702,8 @@ function applyRecord(db, r) {
       apply.createOrder(db, ctx, a);
       db.orders.find((o) => o.id == a.id).pending = true; // not on the server yet
     }
-    if (r.op == "recv") apply.receiveLine(db, ctx, a);
+    if (r.op == "recv") apply.receiveLine(db, { ...ctx, location: a.location }, a);
+    if (r.op == "move") apply.moveStock(db, ctx, a);
     if (r.op == "close") apply.closeOrder(db, ctx, a.order_id);
   } catch {
     // The product is gone from this copy, say. The server decides when it's sent.
@@ -713,6 +731,7 @@ async function rebuild() {
     customers: s.customers || [],
     locations: s.locations || [],
     places: s.places || [],
+    transfers: s.transfers || [],
     shop: s.shop,
     truncated: s.truncated,
   });
@@ -732,6 +751,7 @@ async function rebuild() {
       order_lines: state.orderLines,
       locations: state.locations,
       item_places: state.places,
+      transfers: state.transfers,
       settings: { [state.shop.id]: state.settings },
     };
   for (const r of [...sentSince, ...queue]) applyRecord(db, r);
@@ -739,6 +759,7 @@ async function rebuild() {
   state.sales.sort(newest);
   state.orders.sort(newest);
   state.movements.sort(newest);
+  state.transfers.sort(newest);
   state.lots.sort((a, b) => (a.expiry < b.expiry ? -1 : 1));
   state.pending = queue.length;
   state.failed = await Q.failed(state.shop.id);
@@ -852,6 +873,15 @@ export async function saveLocation({ id = null, kind, parent = null, code, name 
   await rpc("save_location", { p_shop: state.shop.id, p_id: id, p_kind: kind, p_parent: parent, p_code: code, p_name: name });
   await refresh();
 }
+/** Moves qty of a product between places (033); from / to null: Not placed.
+ * Queued, so it works offline; checked here first so a mistake shows at once. */
+export function moveStock(itemId, from, to, qty) {
+  if (state.role == "cashier") fail("err.noPerm");
+  const a = { item_id: itemId, from: placeOf(from), to: placeOf(to), qty: +qty };
+  const mine = state.places.filter((p) => p.item_id == itemId).map((p) => ({ ...p }));
+  apply.moveStock({ items: state.items, item_places: mine, locations: state.locations }, { shopId: state.shop.id }, a);
+  return queued("move", a);
+}
 export async function retireLocation(id) {
   await rpc("retire_location", { p_id: id });
   await refresh();
@@ -904,7 +934,8 @@ export async function createOrder(type, party, lines) {
 // Receives (inbound) or ships (outbound) qty of one line. expiry and batch:
 // the date and batch no. on the goods (013, 016); cost: what one unit cost
 // (026/027), averaged into the product's cost over qty.
-export async function receiveLine(lineId, qty, expiry = null, batch = "", cost = null) {
+// location: the place (033) the goods go into or leave first; null for none.
+export async function receiveLine(lineId, qty, expiry = null, batch = "", cost = null, location = null) {
   const l = state.orderLines.find((x) => x.id == lineId) || fail("err.orderNotFound"),
     o = state.orders.find((x) => x.id == l.order_id) || fail("err.orderNotFound");
   if (o.status == "closed") fail("err.orderClosed");
@@ -917,6 +948,7 @@ export async function receiveLine(lineId, qty, expiry = null, batch = "", cost =
     qty: +qty,
     expiry: expiry || null,
     batch: String(batch ?? "").trim(),
+    location: placeOf(location),
     ...(o.type == "in" ? costArg(cost) : {}),
   });
 }

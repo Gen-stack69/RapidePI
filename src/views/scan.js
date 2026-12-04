@@ -1,7 +1,7 @@
 import { E, num } from "../lib/util.js";
 import { t, tn } from "../i18n/index.js";
 import * as count from "../lib/count.js";
-import { scanUi, usesPlaces } from "../scanner.js";
+import { scanUi, usesPlaces, countKey, countSys, countPlace } from "../scanner.js";
 import { cashierUi, isOwner, state } from "../data/store.js";
 import { CUR, SIGN } from "../lib/rates.js";
 
@@ -77,11 +77,14 @@ function placeBox() {
 
 /** Stock count: the list being counted, or its review before applying. */
 export function countPanel() {
-  const rows = count.diffs(count.load(state.shop?.id), state.items),
-    name = (it) => `<b>${E(it.sku)}</b> ${E(it.name)}`;
+  const rows = state.shop ? count.diffs(count.load(countKey()), state.items, countSys()) : [],
+    name = (it) => `<b>${E(it.sku)}</b> ${E(it.name)}`,
+    // Counting one shelf (033): said on top, and how it is applied.
+    pl = countPlace(),
+    where = pl ? `<p class="mt"><span class="tag">📍 ${t("cnt.atPlace", { code: E(pl.code) })}</span></p>` : "";
   if (scanUi.review && rows.length) {
     const fix = rows.filter((r) => r.diff).length;
-    return `<h3>${t("cnt.reviewTitle")}</h3><div class="ts"><table class="rt"><thead><tr><th>${t("cnt.product")}</th><th>${t(
+    return `<h3>${t("cnt.reviewTitle")}</h3>${where}<div class="ts"><table class="rt"><thead><tr><th>${t("cnt.product")}</th><th>${t(
       "cnt.sys",
     )}</th><th>${t("cnt.counted")}</th><th>${t("cnt.diff")}</th></tr></thead><tbody>${rows
       .map(
@@ -94,11 +97,11 @@ export function countPanel() {
       )
       .join("")}</tbody></table></div><p class="mt">${fix ? tn("cnt.toFix", fix) : t("cnt.same")}</p><p class="mut">${t(
       "cnt.limit",
-    )}</p><div class="row mt"><button class="b" data-act="countApply">${t("cnt.apply")}</button><button class="g" data-act="countBack">${t(
+    )}</p>${pl ? `<p class="mut">${t("cnt.placeLimit")}</p>` : ""}<div class="row mt"><button class="b" data-act="countApply">${t("cnt.apply")}</button><button class="g" data-act="countBack">${t(
       "cnt.back",
     )}</button></div>`;
   }
-  return `<p class="mut">${t("cnt.help")}</p>${
+  return `${where}<p class="mut">${t("cnt.help")}</p>${
     rows.length
       ? `<div class="ts"><table class="rt"><thead><tr><th>${t("cnt.product")}</th><th>${t("cnt.counted")}</th></tr></thead><tbody>${rows
           .map(

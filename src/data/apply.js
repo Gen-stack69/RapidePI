@@ -6,7 +6,7 @@
 // It mirrors the database functions in supabase/migrations, so the screen
 // shows what the server will end up with.
 //
-// db: { items, packs, pack_receipts, customers, lots, ulots, movements, sales, sale_lines, orders, item_places, settings }, where
+// db: { items, packs, pack_receipts, customers, lots, ulots, movements, sales, sale_lines, orders, item_places, transfers, settings }, where
 // lots are the dated batches and ulots the no-date ones (019: a delivery with a batch no. but no date),
 // settings maps shop id → { auto_reorder, vat_rate, ... }. Lists are changed in place.
 // ctx: { shopId, userId, at (ISO time it happened), short (may go below zero),
@@ -110,6 +110,26 @@ export function retireLocation(db, ctx, id) {
 /** Not placed (032): the stock that is in no place. */
 export const unplaced = (places, it) =>
   Math.max(+it.qty, 0) - places.filter((x) => x.item_id == it.id).reduce((a, x) => a + +x.qty, 0);
+/** How many of a product are in one place; null: Not placed. */
+export const heldIn = (places, it, loc) =>
+  loc ? +(places.find((x) => x.item_id == it.id && x.location_id == loc)?.qty || 0) : unplaced(places, it);
+/** move_stock() (033): qty of a product from one place to another (null: Not
+ * placed). The total stays; never more than "from" holds. a: { item_id, from,
+ * to, qty }; the move is kept in db.transfers. */
+export function moveStock(db, ctx, a) {
+  const it = db.items.find((i) => i.id == a.item_id && i.shop_id == ctx.shopId) || fail("err.itemNotFound"),
+    from = a.from || null,
+    to = a.to || null,
+    q = +a.qty;
+  for (const l of [from, to]) if (l && !active(db, ctx.shopId).some((x) => x.id == l)) fail("err.placeUnknown");
+  if (from == to) fail("err.placeSame");
+  if (!(q > 0 && q < 1e12)) fail("err.qtyPositive");
+  const have = heldIn(P(db), it, from);
+  if (q > have) fail("err.placeShort", { n: have });
+  if (from) placeTake(db, it.id, from, q);
+  if (to) placePut(db, it, to, q);
+  (db.transfers ||= []).unshift({ id: uid(), shop_id: it.shop_id, item_id: it.id, from_location_id: from, to_location_id: to, qty: q, created_by: ctx.userId ?? null, created_at: at(ctx) });
+}
 
 // Same rule as create_sale(): the wholesale price from the wholesale quantity.
 export function linePrice(it, qty) {
