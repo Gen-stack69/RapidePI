@@ -22,7 +22,7 @@ function load() {
   } catch {}
   if (!d || !d.shops) d = { shops: [], settings: {} };
   // Data saved before expiry tracking and the till existed lacks these lists.
-  for (const k of ["items", "orders", "order_lines", "movements", "lots", "ulots", "sales", "sale_lines", "packs", "pack_receipts", "customers", "locations", "item_places"]) d[k] ||= [];
+  for (const k of ["items", "orders", "order_lines", "movements", "lots", "ulots", "sales", "sale_lines", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers"]) d[k] ||= [];
   // As 032 does: every shop has a site "Main".
   for (const s of d.shops) if (!d.locations.some((l) => l.shop_id == s.id)) d.locations.push(apply.mainSite(s.id));
   // As 029 does: an order of one product becomes an order with one line.
@@ -132,6 +132,9 @@ export async function reload() {
   state.customers = mine(db.customers).sort((a, b) => a.name.localeCompare(b.name));
   state.locations = mine(db.locations).sort((a, b) => a.code.localeCompare(b.code));
   state.places = mine(db.item_places);
+  state.transfers = mine(db.transfers)
+    .filter((x) => new Date(x.created_at) >= since)
+    .sort(byNewest);
   state.settings = db.settings[shopId()];
   state.shop = db.shops.find((s) => s.id == shopId());
   emit();
@@ -265,6 +268,7 @@ export async function deleteItem(id) {
   db.packs = db.packs.filter((p) => p.item_id != id);
   db.pack_receipts = db.pack_receipts.filter((r) => r.item_id != id);
   db.item_places = db.item_places.filter((p) => p.item_id != id);
+  db.transfers = db.transfers.filter((x) => x.item_id != id);
   db.sale_lines.forEach((l) => l.item_id == id && (l.item_id = null)); // receipts keep the name
   db.movements.forEach((m) => m.item_id == id && (m.item_id = null)); // history keeps the SKU
   await commit();
@@ -320,10 +324,10 @@ export async function createOrder(type, party, lines) {
   await commit();
 }
 
-export async function receiveLine(lineId, qty, expiry = null, batch = "", cost = null) {
+export async function receiveLine(lineId, qty, expiry = null, batch = "", cost = null, location = null) {
   const l = db.order_lines.find((x) => x.id == lineId && x.shop_id == shopId()) || fail("err.orderNotFound");
   writable();
-  apply.receiveLine(db, { ...ctx(), ...(myOrder(l.order_id).type == "in" ? costCtx(cost) : {}) }, { line_id: lineId, qty, expiry, batch });
+  apply.receiveLine(db, { ...ctx(), location: placeOf(location), ...(myOrder(l.order_id).type == "in" ? costCtx(cost) : {}) }, { line_id: lineId, qty, expiry, batch });
   await commit();
 }
 
@@ -407,6 +411,7 @@ export async function eraseAll() {
   db.pack_receipts = db.pack_receipts.filter(keep);
   db.customers = db.customers.filter(keep);
   db.item_places = db.item_places.filter(keep);
+  db.transfers = db.transfers.filter(keep);
   db.locations = [...db.locations.filter(keep), apply.mainSite(shopId())];
   db.shops.find((x) => x.id == shopId()).receipt_seq = 0;
   await commit();
@@ -463,6 +468,13 @@ export async function saveLocation(f) {
   writable();
   if (state.role == "cashier") fail("err.noPerm");
   apply.saveLocation(db, ctx(), f);
+  await commit();
+}
+/** Moves stock between places (mirrors 033's move_stock). */
+export async function moveStock(itemId, from, to, qty) {
+  writable();
+  if (state.role == "cashier") fail("err.noPerm");
+  apply.moveStock(db, ctx(), { item_id: itemId, from: placeOf(from), to: placeOf(to), qty });
   await commit();
 }
 export async function retireLocation(id) {

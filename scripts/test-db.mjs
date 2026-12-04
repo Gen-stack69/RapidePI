@@ -1752,7 +1752,8 @@ await ok("what the app queues for orders (remote.js SEND) names exactly the func
   const src = (await import("node:fs")).readFileSync(new URL("../src/data/remote.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const send = src.slice(src.indexOf("const SEND = {"), src.indexOf("\n};", src.indexOf("const SEND = {")));
   const SPREAD = { "...costParams(a)": ["p_unit_cost", "p_cost_currency", "p_cost_orig", "p_cost_rate"] };
-  for (const [op, fn] of [["order", "create_order"], ["recv", "receive_order_line"], ["close", "close_order"]]) {
+  // recv: the newest receive_order_line is 033's, checked there.
+  for (const [op, fn] of [["order", "create_order"], ["close", "close_order"]]) {
     const m = new RegExp(String.raw`\n  ${op}: \(r, a\) =>\s*rpc\("${fn}", \{([\s\S]*?)\}\)`).exec(send);
     if (!m) throw new Error(`SEND.${op} not found`);
     const keys = [...m[1].matchAll(/(p_\w+):/g)].map((x) => x[1]);
@@ -1982,6 +1983,86 @@ await ok("what the app queues for stock (remote.js SEND) names exactly the newes
     "...reasonParams(a)": ["p_reason", "p_reason_text"],
   };
   for (const [op, fn] of [["adjust", "adjust_stock"], ["box", "receive_pack"]]) {
+    const m = new RegExp(String.raw`\n  ${op}: \(r, a\) =>\s*rpc\("${fn}", \{([\s\S]*?)\}\)`).exec(send);
+    if (!m) throw new Error(`SEND.${op} not found`);
+    const keys = [...m[1].matchAll(/(p_\w+):/g)].map((x) => x[1]);
+    for (const [s, ks] of Object.entries(SPREAD)) if (m[1].includes(s)) keys.push(...ks);
+    const args = (await one(R1, "select proargnames from pg_proc where proname = $1 and has_function_privilege('authenticated', oid, 'execute') order by pronargs desc limit 1", [fn])).proargnames;
+    eq(keys.sort().join(","), [...args].sort().join(","), fn);
+  }
+});
+
+// ---------- 033: moving stock between places, orders through a place ----------
+console.log("\nMoving stock between places, orders through a place (033)");
+await applyMigration(db, "033_places_moves.sql");
+const move = (user, from, to, qty, cid, it = lItem) =>
+  as(user, "select move_stock($1, $2::uuid, $3::uuid, $4::numeric, $5::text, null::timestamptz)", [it, from, to, qty, cid]);
+const binB2 = (await one(R1, "select id from locations where shop_id = $1 and code = 'B-01' and retired_at is null", [shopR])).id;
+await ok("a move between shelf spots keeps the total, and is kept once", async () => {
+  const before = await stockOf(lItem),
+    moves = (await one(R1, "select count(*) n from movements where item_id = $1", [lItem])).n;
+  await move(R1, binA, binB2, 10, "lc-mv-0001");
+  await move(R1, binA, binB2, 10, "lc-mv-0001"); // sent again by the offline queue
+  eq(await stockOf(lItem), before, "total");
+  eq(await placesOf(), "A-01=15,B-01=10", "places");
+  eq((await one(R1, "select count(*) n from movements where item_id = $1", [lItem])).n, moves, "no movement");
+  const t = await one(R1, "select count(*) n, sum(qty) q from transfers where item_id = $1", [lItem]);
+  eq(`${t.n}/${+t.q}`, "1/10", "one transfer");
+});
+await ok("a move to Not placed and back", async () => {
+  await move(R1, binB2, null, 4, "lc-mv-0002");
+  eq(await placesOf(), "A-01=15,B-01=6", "out of B-01");
+  await move(R1, null, binB2, 4, "lc-mv-0003");
+  eq(await placesOf(), "A-01=15,B-01=10", "back in");
+});
+await rejects("more than the place holds is refused", () => move(R1, binA, binB2, 16, "lc-mv-0004"));
+await rejects("more than is Not placed is refused", () => move(R1, null, binA, 1, "lc-mv-0005"));
+await rejects("the same place twice is refused", () => move(R1, binA, binA, 1, "lc-mv-0006"));
+await rejects("a cashier cannot move stock", () => move(R2, binA, binB2, 1, "lc-mv-0007"));
+await rejects("a place of another shop is refused for a move", async () => move(R1, binA, await mainOf(shopA), 1, "lc-mv-0008"));
+await rejects("another shop cannot move this shop's stock", () => move(B, binA, binB2, 1, "lc-mv-0009"));
+await ok("another shop cannot see the moves", async () =>
+  eq((await as(B, "select count(*) n from transfers where shop_id = $1", [shopR])).rows[0].n, 0, "seen"));
+await rejects("moves cannot be written directly", () =>
+  as(R1, "insert into transfers (shop_id, item_id, qty) values ($1, $2, 1)", [shopR, lItem]));
+const recvAt = (user, line, qty, loc, cid) =>
+  as(
+    user,
+    "select receive_order_line($1, $2::numeric, null::date, null::text, null::numeric, null::text, null::numeric, null::numeric, $3::text, null::timestamptz, false, $4::uuid)",
+    [line, qty, cid, loc],
+  );
+await ok("an order received into a place, and the movement names it", async () => {
+  const o = await createOrder(R1, "in", [{ item_id: lItem, qty: 12 }]),
+    line = (await lineOf(o, lItem)).id,
+    before = await stockOf(lItem);
+  await recvAt(R1, line, 12, binB2, "lc-or-0001");
+  await recvAt(R1, line, 12, binB2, "lc-or-0001"); // sent again
+  eq(await stockOf(lItem), before + 12, "qty");
+  eq(await placesOf(), "A-01=15,B-01=22", "into B-01");
+  eq((await one(R1, "select l.code from movements m join locations l on l.id = m.location_id where m.item_id = $1 and m.note = 'order' order by m.created_at desc limit 1", [lItem])).code, "B-01", "movement place");
+});
+await ok("an order shipped from a place leaves it first", async () => {
+  const o = await createOrder(R1, "out", [{ item_id: lItem, qty: 5 }], "Customer"),
+    line = (await lineOf(o, lItem)).id;
+  await recvAt(R1, line, 5, binA, "lc-or-0002");
+  eq(await placesOf(), "A-01=10,B-01=22", "out of A-01");
+});
+await ok("the app from before 033 (11 arguments) still receives orders", async () => {
+  const o = await createOrder(R1, "in", [{ item_id: lItem, qty: 2 }]),
+    before = await stockOf(lItem);
+  await recvLine(R1, (await lineOf(o, lItem)).id, 2);
+  eq(await stockOf(lItem), before + 2, "qty");
+  eq(await placesOf(), "A-01=10,B-01=22", "Not placed");
+});
+await ok("devices download the moves", async () => {
+  const c = (await one(R1, "select sync_changes($1, now() - interval '1 hour') c", [shopR])).c;
+  eq(c.transfers.length, 3, "transfers");
+});
+await ok("what the app queues for moves and orders (remote.js SEND) names exactly the newest functions' arguments", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/data/remote.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const send = src.slice(src.indexOf("const SEND = {"), src.indexOf("\n};", src.indexOf("const SEND = {")));
+  const SPREAD = { "...costParams(a)": ["p_unit_cost", "p_cost_currency", "p_cost_orig", "p_cost_rate"] };
+  for (const [op, fn] of [["move", "move_stock"], ["recv", "receive_order_line"]]) {
     const m = new RegExp(String.raw`\n  ${op}: \(r, a\) =>\s*rpc\("${fn}", \{([\s\S]*?)\}\)`).exec(send);
     if (!m) throw new Error(`SEND.${op} not found`);
     const keys = [...m[1].matchAll(/(p_\w+):/g)].map((x) => x[1]);

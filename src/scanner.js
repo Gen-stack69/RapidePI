@@ -5,6 +5,7 @@ import { state, cashierUi } from "./data/store.js";
 import * as camera from "./lib/camera.js";
 import { lookupCode, parseTyped, status } from "./lib/expiry.js";
 import * as count from "./lib/count.js";
+import { heldIn } from "./data/apply.js";
 
 let expFor = null; // the product the date in the scanner's expiry box was entered for
 
@@ -138,6 +139,21 @@ export const placeByCode = (code) => {
 };
 /** The Place box shows once a shop has a place besides its first site. */
 export const usesPlaces = () => state.locations.filter((l) => !l.retired_at).length > 1;
+/** The place being counted (033), or null for the whole shop. */
+export const countPlace = () => (usesPlaces() && state.locations.find((l) => l.id == scanUi.place && !l.retired_at)) || null;
+/** The count list's key: the shop's, or one place's (lib/count.js). */
+export const countKey = () => state.shop.id + (countPlace() ? ":" + countPlace().id : "");
+/** What the app has of a product where it is being counted. */
+export const countSys = () => {
+  const p = countPlace();
+  return p ? (it) => heldIn(state.places, it, p.id) : undefined;
+};
+/** The active places as select options: [[id, "A-01 · Front shelf"]], by code. */
+export const placeOptions = () =>
+  state.locations
+    .filter((l) => !l.retired_at)
+    .sort((a, b) => a.code.localeCompare(b.code))
+    .map((l) => [l.id, l.code + (l.name ? " · " + l.name : "")]);
 // "A-01-03: 40 · B-02: 6": where a product's stock is.
 const whereIs = (itemId) =>
   state.places
@@ -208,9 +224,13 @@ async function handle(c, format) {
       .join(" · ");
     return log(`${kindTag(format)}<span class="tag">${E(place.code)}</span> ${here || `<span class="mut">${t("scan.placeEmpty")}</span>`}`);
   }
-  if (place && (m == "in" || m == "out")) {
+  if (place && (m == "in" || m == "out" || m == "count")) {
     scanUi.place = place.id;
     if ($("#splace")) $("#splace").value = place.code;
+    if (m == "count") {
+      scanUi.review = false;
+      scanUi.counted();
+    }
     return log(`${kindTag(format)}<span class="tag">${E(place.code)}</span> ${t("scan.placeSet")}`);
   }
   // An unknown code is often a carton of something already here: offer to link
@@ -241,7 +261,7 @@ async function handle(c, format) {
   // the count is applied. What the app has is not shown (a blind count).
   if (m == "count") {
     const q = n * (pack ? +pack.size : 1),
-      shop = state.shop.id,
+      shop = countKey(),
       lines = count.add(count.load(shop), it.id, q);
     count.save(shop, lines);
     scanUi.review = false;

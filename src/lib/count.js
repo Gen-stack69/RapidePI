@@ -6,6 +6,9 @@
 // Applying works out each difference (counted − in stock) and sends it as one
 // stock change with reason "count" (025): a difference, not "set to", so a
 // correction queued offline doesn't undo what other tills sold meanwhile.
+//
+// One shelf (033): a place has its own list, "count:<shop>:<place>"
+// (scanner.js countKey), and the review compares with what that place holds.
 
 const key = (shop) => "count:" + shop;
 
@@ -50,12 +53,23 @@ export function set(lines, id, n) {
 export const remove = (lines, id) => lines.filter((x) => x.id != id);
 
 /** Each counted product beside what the app has: [{ item, sys, counted, diff }].
- * A product deleted since it was counted is left out. */
-export function diffs(lines, items) {
+ * sysOf: what the app has of a product (the whole shop, or one place). A
+ * product deleted since it was counted is left out. */
+export function diffs(lines, items, sysOf = (it) => +it.qty) {
   return lines
     .map((l) => {
-      const item = items.find((i) => i.id == l.id);
-      return item && { item, sys: +item.qty, counted: l.n, diff: r3(l.n - +item.qty) };
+      const item = items.find((i) => i.id == l.id),
+        sys = item && sysOf(item);
+      return item && { item, sys, counted: l.n, diff: r3(l.n - sys) };
     })
     .filter(Boolean);
+}
+
+/** Applying one shelf's count for a product (033): extra found comes from
+ * Not placed first (a move, the total stays), and only the rest is new
+ * stock; less found is a loss from that shelf. unplaced: what is Not placed. */
+export function shelfFix(diff, unplaced) {
+  if (diff <= 0) return { move: 0, adjust: diff };
+  const move = r3(Math.min(diff, Math.max(0, unplaced)));
+  return { move, adjust: r3(diff - move) };
 }

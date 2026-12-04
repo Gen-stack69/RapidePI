@@ -2,9 +2,9 @@
 import { toCsv } from "./csv.js";
 import { $, E, download } from "./util.js";
 import { t, lang } from "../i18n/index.js";
-import { saleNo } from "../data/apply.js";
+import { saleNo, unplaced } from "../data/apply.js";
 import { today as localToday } from "./expiry.js";
-import { report, orderReport, orderNo, linesOf, toCome, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf } from "./report.js";
+import { report, orderReport, orderNo, linesOf, toCome, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf, placeCode, placeOrder } from "./report.js";
 import { xlsxBlob } from "./xlsxw.js";
 import regularUrl from "../assets/fonts/pdf-regular.ttf?url";
 import boldUrl from "../assets/fonts/pdf-bold.ttf?url";
@@ -14,7 +14,7 @@ import boldUrl from "../assets/fonts/pdf-bold.ttf?url";
 // for reading: they are laid out as a form (lib/report.js) in the app
 // language, and the Excel file carries the plain table too, on a sheet called
 // "Data" that the importer reads.
-export const SETS = ["Inventory", "Sales", "Expiry", "Orders", "Movements"];
+export const SETS = ["Inventory", "Sales", "Expiry", "Orders", "Movements", "Places"];
 
 const p2 = (n) => String(n).padStart(2, "0");
 /** 2026-11-28 11:03:23, the shop's own clock: the same in every spreadsheet,
@@ -146,8 +146,8 @@ export const sets = (s) => {
     ],
     Movements: [
       // User and Reason appended (025), Unit cost (026), never inserted.
-      // Cost currency, Cost (original) and Rate (LAK) appended (027), Party (031).
-      ["Date", "SKU", "Type", "Qty", "Note", "User", "Reason", "Unit cost (LAK)", "Cost currency", "Cost (original)", "Rate (LAK)", "Party"],
+      // Cost currency, Cost (original) and Rate (LAK) appended (027), Party (031), Place (033).
+      ["Date", "SKU", "Type", "Qty", "Note", "User", "Reason", "Unit cost (LAK)", "Cost currency", "Cost (original)", "Rate (LAK)", "Party", "Place"],
       ...s.movements.map((m) => [
         isoTime(m.created_at),
         m.sku,
@@ -161,7 +161,24 @@ export const sets = (s) => {
         m.cost_orig != null ? +m.cost_orig : "",
         m.cost_rate != null ? +m.cost_rate : "",
         m.party || "",
+        placeCode(s, m.location_id),
       ]),
+    ],
+    // Stock by place (033): one row per product and place, then what is in no place.
+    Places: [
+      ["Place", "Site", "SKU", "Name", "Qty", "Unit"],
+      ...placeOrder(s).flatMap((l) =>
+        (s.places || [])
+          .filter((p) => p.location_id == l.id && byId.has(p.item_id))
+          .map((p) => {
+            const i = byId.get(p.item_id);
+            return [l.code, l.kind == "bin" ? placeCode(s, l.parent_id) : l.code, i.sku, i.name, +p.qty, i.unit || ""];
+          }),
+      ),
+      ...s.items
+        .map((i) => [i, unplaced(s.places || [], i)])
+        .filter(([, q]) => q > 0)
+        .map(([i, q]) => ["(Not placed)", "", i.sku, i.name, q, i.unit || ""]),
     ],
   };
 };
@@ -395,6 +412,10 @@ export async function exportZip(s) {
         movements: s.movements,
         sales: s.sales,
         sale_lines: s.saleLines,
+        // Places, what each holds, and the last 30 days' moves (032, 033).
+        locations: s.locations,
+        item_places: s.places,
+        transfers: s.transfers,
         settings: s.settings,
         exported_at: new Date().toISOString(),
       },

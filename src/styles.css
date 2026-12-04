@@ -493,6 +493,12 @@ dialog::backdrop {
 .locbin {
   padding-left: 20px;
 }
+/* Products: the small Move button beside a product's places (033). */
+button.mv {
+  padding: 2px 8px;
+  font-size: 0.85em;
+  margin-top: 2px;
+}
 .cntq {
   display: flex;
   gap: 8px;

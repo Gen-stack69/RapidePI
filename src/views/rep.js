@@ -1,6 +1,7 @@
 import { E, dateText } from "../lib/util.js";
 import { t, locale, fDateTime } from "../i18n/index.js";
 import { SETS } from "../lib/export.js";
+import { usesPlaces } from "../scanner.js";
 
 import { CUR, kipPer, fetchRates, rateInfo } from "../lib/rates.js";
 
@@ -33,7 +34,8 @@ export async function refreshRates() {
 export default function rep(s) {
   // The set keys stay English: they index sets() in lib/export.js.
   const val = s.items.reduce((a, i) => a + i.qty * i.cost, 0);
-  return `<div class="card"><h3>${t("rep.export")}</h3>${SETS
+  // Stock by place (033): once the shop has places besides its first site.
+  return `<div class="card"><h3>${t("rep.export")}</h3>${SETS.filter((k) => k != "Places" || usesPlaces())
     .map(
       (k) =>
         `<div class="row mt"><b style="flex:1 1 120px">${t("rep.set." + k)}</b>${["pdf", "print", "xlsx", "csv"]

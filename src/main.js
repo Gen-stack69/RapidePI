@@ -17,7 +17,7 @@ import { setPaper } from "./lib/receipt.js";
 import * as store from "./data/store.js";
 import { state, canWrite, isOwner, isCashier, cashierUi, CASHIER_SITE, CASHIER_URL } from "./data/store.js";
 import { PRICE_KEYS, waitingBoxes, packRow, importPlan } from "./data/fields.js";
-import { avgCost } from "./data/apply.js";
+import { avgCost, unplaced } from "./data/apply.js";
 import { err } from "./i18n/index.js";
 
 const fail = (code, params) => {
@@ -1005,7 +1005,11 @@ const A = {
         type: "number",
         value: toCome(l) || "",
         hint: t(inb ? "ord.lineHintIn" : "ord.lineHintOut", { o: num(l.qty), r: num(l.received) }),
-      };
+      },
+      // Into a place, or out of one first (033), once the shop has places.
+      place = scanner.usesPlaces()
+        ? [{ k: "place", label: t(inb ? "loc.placeIn" : "loc.placeOut"), type: "select", value: "", options: [["", t("loc.unplaced")], ...scanner.placeOptions()] }]
+        : [];
     const f = await form(
       t(inb ? "title.receiveLine" : "title.shipLine", { name: it.name }),
       inb
@@ -1013,12 +1017,13 @@ const A = {
             qty,
             { k: "expiry", label: t("f.expiry"), type: "expiry", tools: [{ act: "readDate", label: t("btn.readDate") }], hint: t("f.expiryHint") },
             batchField(),
+            ...place,
             ...lineCostField(it, l),
           ]
-        : [qty],
+        : [qty, ...place],
       t(inb ? "ord.receive" : "ord.ship"),
       "",
-      async (f) => (await store.receiveLine(l.id, f.q, f.expiry || null, f.batch?.trim() || "", inb ? costOf(f) : null), ""),
+      async (f) => (await store.receiveLine(l.id, f.q, f.expiry || null, f.batch?.trim() || "", inb ? costOf(f) : null, f.place || null), ""),
       inb ? (fm) => newCost(it, fm.elements.q?.value, fm) : null,
     );
     if (f) toast(navigator.onLine ? t(inb ? "msg.lineReceived" : "msg.lineSent") : t("ord.savedHere"));
@@ -1328,7 +1333,7 @@ const A = {
   scanView: () => go("scan"),
   // ---------- stock count ----------
   countDel(el) {
-    const shop = state.shop.id;
+    const shop = scanner.countKey();
     count.save(shop, count.remove(count.load(shop), el.dataset.id));
     drawCount();
   },
@@ -1336,20 +1341,25 @@ const A = {
   countBack: () => drawCount(false),
   countClear() {
     if (!confirm(t("cnt.clearAsk"))) return;
-    count.save(state.shop.id, []);
+    count.save(scanner.countKey(), []);
     drawCount(false);
   },
   // Each difference becomes one stock change, reason "Count correction",
   // through the offline queue like any other. A line is taken off the list
   // as soon as its change is made, so a failure halfway keeps only the rest.
+  // One shelf (033): extra found comes from Not placed first (a move), the
+  // rest is new stock into the shelf; less found is a loss from the shelf.
   async countApply() {
     if (!needWrite()) return;
-    const shop = state.shop.id,
-      rows = count.diffs(count.load(shop), state.items);
+    const shop = scanner.countKey(),
+      place = scanner.countPlace()?.id || null,
+      rows = count.diffs(count.load(shop), state.items, scanner.countSys());
     let done = 0;
     for (const r of rows) {
       if (r.diff) {
-        await store.adjust(r.item.id, r.diff, "count", null, { code: "count" });
+        const fix = place ? count.shelfFix(r.diff, unplaced(state.places, state.items.find((i) => i.id == r.item.id) || r.item)) : { move: 0, adjust: r.diff };
+        if (fix.move) await store.moveStock(r.item.id, null, place, fix.move);
+        if (fix.adjust) await store.adjust(r.item.id, fix.adjust, "count", null, { code: "count" }, null, "", place);
         done++;
       }
       count.save(shop, count.remove(count.load(shop), r.item.id));
@@ -1360,7 +1370,9 @@ const A = {
   },
   // The dashboard's "Count" for stock below zero: count that product now.
   async countItem(el) {
-    const shop = state.shop.id;
+    // The whole shop's count, not a shelf's.
+    scanner.scanUi.place = "";
+    const shop = scanner.countKey();
     count.save(shop, count.add(count.load(shop), el.dataset.id, 0));
     Object.assign(scanner.scanUi, { mode: "count", review: false });
     await go("scan");
@@ -1427,6 +1439,35 @@ const A = {
       "",
       (f) => store.saveLocation({ id: l.id, kind: l.kind, parent: f.parent || null, code: f.code, name: f.name }),
     );
+  },
+  // Some of a product from one place to another (033); the total stays.
+  async placeMove(el) {
+    if (!needWrite()) return;
+    const it = state.items.find((i) => i.id == el.dataset.id);
+    if (!it) return;
+    const code = (id) => state.locations.find((l) => l.id == id)?.code || "?",
+      rest = unplaced(state.places, it),
+      from = [
+        ...(rest > 0 ? [["", `${t("loc.unplaced")}: ${num(rest)}`]] : []),
+        ...state.places
+          .filter((p) => p.item_id == it.id)
+          .map((p) => [p.location_id, `${code(p.location_id)}: ${num(p.qty)}`])
+          .sort((a, b) => a[1].localeCompare(b[1])),
+      ],
+      to = [["", t("loc.unplaced")], ...scanner.placeOptions()];
+    if (!from.length) return toast(t("loc.nothingToMove"), true);
+    const f = await form(
+      t("loc.moveTitle", { name: it.name }),
+      [
+        { k: "from", label: t("loc.from"), type: "select", value: from[0][0], options: from },
+        { k: "to", label: t("loc.to"), type: "select", value: to.find(([id]) => id && id != from[0][0])?.[0] ?? "", options: to },
+        { k: "q", label: t("loc.qty"), type: "number", required: true },
+      ],
+      t("loc.move"),
+      "",
+      async (f) => (await store.moveStock(it.id, f.from || null, f.to || null, f.q), ""),
+    );
+    if (f) toast(navigator.onLine ? t("msg.moved") : t("ord.savedHere"));
   },
   async locRetire(el) {
     if (!needWrite()) return;
@@ -1525,7 +1566,8 @@ function syncScanView() {
   // Supplier when receiving, customer when shipping out (031).
   if ($("#spartyl")) $("#spartyl").hidden = m == "look" || m == "count";
   // The place, when receiving or shipping out (032).
-  if ($("#splacel")) $("#splacel").hidden = m == "look" || m == "count";
+  // The place goes with receiving, shipping and counting one shelf (033).
+  if ($("#splacel")) $("#splacel").hidden = m == "look";
   if ($("#spartyt")) $("#spartyt").textContent = t(m == "out" ? "scan.customer" : "scan.supplier");
   // The stock count's list, only while counting.
   if ($("#cnt")) $("#cnt").hidden = m != "count";
@@ -1629,10 +1671,12 @@ const INPUT = {
       toast(t("err.placeUnknown"), true);
       el.value = "";
     } else if (p) el.value = p.code;
+    // Counting: each place has its own list.
+    if ($("#mode")?.value == "count") drawCount(false);
   },
   // Stock count: a number typed over what was scanned.
   countSet(el) {
-    const shop = state.shop.id,
+    const shop = scanner.countKey(),
       v = el.value.trim();
     if (v === "" || !(+v >= 0)) return (el.value = count.load(shop).find((l) => l.id == el.dataset.id)?.n ?? 0);
     count.save(shop, count.set(count.load(shop), el.dataset.id, +v));
