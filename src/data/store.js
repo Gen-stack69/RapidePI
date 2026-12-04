@@ -33,6 +33,8 @@ export const {
   myTill,
   registerTill,
   retireTill,
+  saveLocation,
+  retireLocation,
   joinShop,
   savePack,
   deletePack,

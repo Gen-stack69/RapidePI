@@ -22,7 +22,9 @@ function load() {
   } catch {}
   if (!d || !d.shops) d = { shops: [], settings: {} };
   // Data saved before expiry tracking and the till existed lacks these lists.
-  for (const k of ["items", "orders", "order_lines", "movements", "lots", "ulots", "sales", "sale_lines", "packs", "pack_receipts", "customers"]) d[k] ||= [];
+  for (const k of ["items", "orders", "order_lines", "movements", "lots", "ulots", "sales", "sale_lines", "packs", "pack_receipts", "customers", "locations", "item_places"]) d[k] ||= [];
+  // As 032 does: every shop has a site "Main".
+  for (const s of d.shops) if (!d.locations.some((l) => l.shop_id == s.id)) d.locations.push(apply.mainSite(s.id));
   // As 029 does: an order of one product becomes an order with one line.
   for (const o of d.orders)
     if (o.item_id) {
@@ -96,6 +98,7 @@ export async function createShop(name) {
   };
   db.shops.push(s);
   db.settings[s.id] = { shop_id: s.id, ...SETTINGS };
+  db.locations.push(apply.mainSite(s.id));
   persist();
   return s.id;
 }
@@ -127,6 +130,8 @@ export async function reload() {
   // Boxes still waiting to be counted, and the last 30 days' deliveries.
   state.packReceipts = mine(db.pack_receipts).filter((r) => r.size == null || new Date(r.created_at) >= since);
   state.customers = mine(db.customers).sort((a, b) => a.name.localeCompare(b.name));
+  state.locations = mine(db.locations).sort((a, b) => a.code.localeCompare(b.code));
+  state.places = mine(db.item_places);
   state.settings = db.settings[shopId()];
   state.shop = db.shops.find((s) => s.id == shopId());
   emit();
@@ -142,6 +147,9 @@ const commit = async () => {
 // The rules themselves live in apply.js, shared with the offline copy of a
 // Supabase shop, so the demo and a real shop behave the same.
 const ctx = () => ({ shopId: shopId(), userId: state.user?.id ?? null });
+// An active place of this shop, as check_place() asks (032); null for none.
+const placeOf = (id) =>
+  !id ? null : mine(db.locations).some((l) => l.id == id && !l.retired_at) ? id : fail("err.placeUnknown");
 function moveRaw(itemId, delta, note, expiry = null, saleId = null) {
   writable();
   return apply.stockMove(db, ctx(), itemId, delta, note, expiry, saleId);
@@ -162,10 +170,10 @@ const costCtx = (cost) => {
   if (c) ownerOnly();
   return !c ? {} : { unitCost: c.unit_cost, costCurrency: c.cost_currency, costOrig: c.cost_orig, costRate: c.cost_rate };
 };
-export async function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null, party = "") {
+export async function adjust(id, delta, note = "manual", expiry = null, reason = null, cost = null, party = "", location = null) {
   writable();
   const r = (delta < 0 && note == "manual") || reason ? checkReason("remove", reason) : null;
-  apply.stockMove(db, { ...ctx(), party, reason: r?.code, reasonText: r?.text, ...(delta > 0 ? costCtx(cost) : {}) }, id, delta, note, expiry);
+  apply.stockMove(db, { ...ctx(), party, location: placeOf(location), reason: r?.code, reasonText: r?.text, ...(delta > 0 ? costCtx(cost) : {}) }, id, delta, note, expiry);
   await commit();
 }
 
@@ -256,6 +264,7 @@ export async function deleteItem(id) {
   db.ulots = db.ulots.filter((l) => l.item_id != id);
   db.packs = db.packs.filter((p) => p.item_id != id);
   db.pack_receipts = db.pack_receipts.filter((r) => r.item_id != id);
+  db.item_places = db.item_places.filter((p) => p.item_id != id);
   db.sale_lines.forEach((l) => l.item_id == id && (l.item_id = null)); // receipts keep the name
   db.movements.forEach((m) => m.item_id == id && (m.item_id = null)); // history keeps the SKU
   await commit();
@@ -397,6 +406,8 @@ export async function eraseAll() {
   db.packs = db.packs.filter(keep);
   db.pack_receipts = db.pack_receipts.filter(keep);
   db.customers = db.customers.filter(keep);
+  db.item_places = db.item_places.filter(keep);
+  db.locations = [...db.locations.filter(keep), apply.mainSite(shopId())];
   db.shops.find((x) => x.id == shopId()).receipt_seq = 0;
   await commit();
 }
@@ -440,9 +451,24 @@ export async function deletePack(id) {
   await commit();
 }
 /** Boxes of a pack arrive (mirrors receive_pack). */
-export async function receivePack(packId, boxes, expiry = null, cost = null, party = "") {
+export async function receivePack(packId, boxes, expiry = null, cost = null, party = "", location = null) {
   writable();
-  apply.receivePack(db, { ...ctx(), party, ...costCtx(cost) }, packId, boxes, expiry);
+  apply.receivePack(db, { ...ctx(), party, location: placeOf(location), ...costCtx(cost) }, packId, boxes, expiry);
+  await commit();
+}
+
+// ---------- places (mirror 032_locations.sql) ----------
+// Owners and managers; a cashier's app never shows them.
+export async function saveLocation(f) {
+  writable();
+  if (state.role == "cashier") fail("err.noPerm");
+  apply.saveLocation(db, ctx(), f);
+  await commit();
+}
+export async function retireLocation(id) {
+  writable();
+  if (state.role == "cashier") fail("err.noPerm");
+  apply.retireLocation(db, ctx(), id);
   await commit();
 }
 /** How many are in one box; waiting boxes go into stock (mirrors set_pack_size). */

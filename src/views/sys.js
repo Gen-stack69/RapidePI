@@ -117,6 +117,38 @@ function tills(s) {
   }</div>`;
 }
 
+// Places that hold stock (032): sites, and the shelf spots inside each, with
+// how many units each holds. Owners and managers change them.
+function places(s) {
+  const live = s.locations.filter((l) => !l.retired_at),
+    held = new Map();
+  for (const p of s.places) held.set(p.location_id, (held.get(p.location_id) || 0) + +p.qty);
+  const loose = s.items.reduce((a, i) => a + Math.max(+i.qty, 0), 0) - s.places.reduce((a, p) => a + +p.qty, 0),
+    edit = canWrite(),
+    btns = (l) =>
+      edit
+        ? `<button class="g" data-act="locEdit" data-id="${E(l.id)}">${t("loc.change")}</button><button class="g" data-act="locRetire" data-id="${E(
+            l.id,
+          )}">${t("sys.retire")}</button>`
+        : "",
+    line = (l, cls) =>
+      `<div class="row mt ${cls}"><b>${E(l.code)}</b><span class="mut">${E(l.name || "")}${
+        held.get(l.id) ? " · " + tn("loc.units", held.get(l.id), { n: num(held.get(l.id)) }) : ""
+      }</span>${btns(l)}</div>`;
+  const sites = live
+    .filter((l) => l.kind == "site")
+    .map((site) => {
+      const bins = live.filter((b) => b.parent_id == site.id);
+      return `<div class="locsite">${line(site, "")}${bins.map((b) => line(b, "locbin")).join("")}${
+        edit ? `<div class="row mt locbin"><button class="g" data-act="locAdd" data-kind="bin" data-parent="${E(site.id)}">+ ${t("loc.addBin")}</button></div>` : ""
+      }</div>`;
+    })
+    .join("");
+  return `<div class="card"><h3>${t("loc.title")}</h3><p class="mut">${t("loc.help")}</p>${sites}<p class="mut mt">${t("loc.unplaced")}: ${num(
+    Math.max(loose, 0),
+  )}</p>${edit ? `<div class="row mt"><button class="b" data-act="locAdd" data-kind="site">+ ${t("loc.addSite")}</button></div>` : ""}</div>`;
+}
+
 // Owner only: who can log in to this shop, and codes for new cashiers.
 const showCode = (c) => c.slice(0, 4) + "-" + c.slice(4);
 function staff(s) {
@@ -201,7 +233,7 @@ export default function sys(s) {
       : `<p class="mut mt">${t("sys.localNote")}</p>`
   }${otherShops(s)}</div>${
     // Cashier mode: the shop, this device's till and the language; nothing else.
-    cashierUi() ? `${tills(s)}${langCard()}` : `${billing(s)}${prices(s)}${rates()}${payQr(s)}${staff(s)}${tills(s)}${langCard()}
+    cashierUi() ? `${tills(s)}${langCard()}` : `${billing(s)}${prices(s)}${rates()}${payQr(s)}${places(s)}${staff(s)}${tills(s)}${langCard()}
 <div class="card"><h3>${t("sys.backup")}</h3><div class="row mt"><button class="g" data-act="zip">${t(
     "sys.zip",
   )}</button><label class="g">${t(

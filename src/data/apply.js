@@ -6,13 +6,14 @@
 // It mirrors the database functions in supabase/migrations, so the screen
 // shows what the server will end up with.
 //
-// db: { items, packs, pack_receipts, customers, lots, ulots, movements, sales, sale_lines, orders, settings }, where
+// db: { items, packs, pack_receipts, customers, lots, ulots, movements, sales, sale_lines, orders, item_places, settings }, where
 // lots are the dated batches and ulots the no-date ones (019: a delivery with a batch no. but no date),
 // settings maps shop id → { auto_reorder, vat_rate, ... }. Lists are changed in place.
 // ctx: { shopId, userId, at (ISO time it happened), short (may go below zero),
 //        reason, reasonText (why stock left by hand, a void, a write-off: 025),
 //        unitCost (what one unit of stock coming in cost, in kip: 026),
-//        costCurrency, costOrig, costRate (that cost in baht, dollars or yuan: 027) }
+//        costCurrency, costOrig, costRate (that cost in baht, dollars or yuan: 027),
+//        party (who it came from or went to: 031), location (the place it went into or left: 032) }
 import { err } from "../i18n/index.js";
 import { today } from "../lib/expiry.js";
 
@@ -47,6 +48,69 @@ export const expiredQty = (db, itemId, now = today()) =>
   db.lots.filter((l) => l.item_id == itemId && l.expiry && l.expiry < now).reduce((a, l) => a + +l.qty, 0);
 const U = (db) => (db.ulots ||= []);
 
+// ---------- places (032) ----------
+const P = (db) => (db.item_places ||= []);
+/** place_take(): up to qty off one place; returns what it took. */
+function placeTake(db, itemId, loc, qty) {
+  const p = P(db).find((x) => x.item_id == itemId && x.location_id == loc);
+  if (!p || !(qty > 0)) return 0;
+  const take = Math.min(+p.qty, qty);
+  p.qty = +p.qty - take;
+  drop(P(db), (x) => x.qty <= 0);
+  return take;
+}
+/** trim_places(): the places never hold more than the stock; the rest comes
+ * off the fullest place first, so stock leaves "Not placed" before any place. */
+function trimPlaces(db, it) {
+  const mine = () => P(db).filter((x) => x.item_id == it.id);
+  let over = mine().reduce((a, x) => a + +x.qty, 0) - Math.max(+it.qty, 0);
+  for (const p of mine().sort((a, b) => b.qty - a.qty || String(a.location_id).localeCompare(String(b.location_id)))) {
+    if (over <= 0) break;
+    over -= placeTake(db, it.id, p.location_id, over);
+  }
+}
+/** place_put(): into a place, up to the stock not yet in a place. */
+function placePut(db, it, loc, qty) {
+  const room = Math.max(+it.qty, 0) - P(db).filter((x) => x.item_id == it.id).reduce((a, x) => a + +x.qty, 0),
+    n = Math.min(qty, room);
+  if (!(n > 0)) return;
+  const p = P(db).find((x) => x.item_id == it.id && x.location_id == loc);
+  if (p) p.qty = +p.qty + n;
+  else P(db).push({ id: uid(), shop_id: it.shop_id, item_id: it.id, location_id: loc, qty: n });
+}
+/** A shop's site "Main" (032): every shop has one. */
+export const mainSite = (shopId) => ({ id: uid(), shop_id: shopId, kind: "site", parent_id: null, code: "MAIN", name: "Main", retired_at: null, created_at: new Date().toISOString() });
+const L = (db) => (db.locations ||= []);
+const active = (db, shopId) => L(db).filter((l) => l.shop_id == shopId && !l.retired_at);
+/** save_location(): add a place (no id) or change one; returns its id. */
+export function saveLocation(db, ctx, { id = null, kind, parent = null, code, name = "" }) {
+  code = String(code ?? "").trim();
+  name = String(name ?? "").trim().slice(0, 120);
+  if (!code || code.length > 40) fail("err.placeCode");
+  const sites = active(db, ctx.shopId).filter((l) => l.kind == "site");
+  if ((!id && kind == "bin" && !parent) || (parent && !sites.some((l) => l.id == parent))) fail("err.placeSite");
+  if (active(db, ctx.shopId).some((l) => l.id != id && l.code.trim().toLowerCase() == code.toLowerCase())) fail("err.placeTaken", { code });
+  if (id) {
+    const l = active(db, ctx.shopId).find((x) => x.id == id) || fail("err.placeUnknown");
+    Object.assign(l, { code, name, parent_id: l.kind == "bin" ? parent || l.parent_id : null, updated_at: at(ctx) });
+    return l.id;
+  }
+  if (!["site", "bin"].includes(kind)) fail("err.placeUnknown");
+  const l = { id: uid(), shop_id: ctx.shopId, kind, parent_id: kind == "bin" ? parent : null, code, name, retired_at: null, created_at: at(ctx) };
+  L(db).push(l);
+  return l.id;
+}
+/** retire_location(): only a place that holds nothing, and a site with no active spots. */
+export function retireLocation(db, ctx, id) {
+  const l = active(db, ctx.shopId).find((x) => x.id == id) || fail("err.placeUnknown");
+  if (P(db).some((p) => p.location_id == id)) fail("err.placeHolds");
+  if (active(db, ctx.shopId).some((x) => x.parent_id == id)) fail("err.placeHasSpots");
+  l.retired_at = at(ctx);
+}
+/** Not placed (032): the stock that is in no place. */
+export const unplaced = (places, it) =>
+  Math.max(+it.qty, 0) - places.filter((x) => x.item_id == it.id).reduce((a, x) => a + +x.qty, 0);
+
 // Same rule as create_sale(): the wholesale price from the wholesale quantity.
 export function linePrice(it, qty) {
   const ws = +it.price_wholesale > 0 && +it.wholesale_min_qty > 0 && qty >= +it.wholesale_min_qty;
@@ -78,6 +142,8 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
   if (!delta) fail("err.zeroQty");
   const q = +it.qty + delta;
   if (q < 0 && delta < 0 && !ctx.short) fail("err.stock", { sku: it.sku, qty: +it.qty });
+  // Out from a named place: off that place first (032's adjust_stock).
+  if (ctx.location && delta < 0) placeTake(db, it.id, ctx.location, -delta);
   const log = (type, qty, exp, batch = null) =>
     db.movements.push({
       id: uid(),
@@ -88,6 +154,7 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
       qty,
       note: note || "",
       party: String(ctx.party || "").trim().slice(0, 200), // supplier or customer (031)
+      location_id: ctx.location || null, // the place (032)
       expiry: exp || null,
       batch: batch || null,
       sale_id: saleId,
@@ -179,6 +246,8 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
   }
   it.qty = q;
   it.updated_at = new Date().toISOString();
+  if (delta < 0) trimPlaces(db, it);
+  else if (ctx.location) placePut(db, it, ctx.location, delta);
   autoReorder(db, it);
   return q;
 }
@@ -449,6 +518,7 @@ export function writeOff(db, ctx, itemId, expiry, qty, note = "expired") {
   drop(db.lots, (l) => l.qty <= 0);
   it.qty = +it.qty - n;
   it.updated_at = new Date().toISOString();
+  trimPlaces(db, it);
   db.movements.push({
     id: uid(),
     shop_id: it.shop_id,

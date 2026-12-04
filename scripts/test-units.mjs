@@ -1100,6 +1100,64 @@ await ok("a scan keeps who the goods came from or went to (031)", () => {
   eq(d.movements.map((m) => m.party).join("|"), "Lao Brewery|", "named, then none");
 });
 
+await ok("places (= 032): in to a place, out from Not placed first, then the named place, then the fullest", () => {
+  const shopId = "s",
+    ctx = { shopId, at: "2026-12-04T10:00:00Z" },
+    d = { items: [{ id: "b", shop_id: shopId, sku: "B", name: "Beer", qty: 0, price: 9, min_qty: 0 }], packs: [], lots: [], ulots: [], movements: [], sales: [], sale_lines: [], orders: [], order_lines: [], customers: [], locations: [], item_places: [], settings: { [shopId]: {} } },
+    at = (n) => d.item_places.map((p) => `${p.location_id}=${p.qty}`).sort().join(",") + (n == null ? "" : ` | qty ${d.items[0].qty}`);
+  AP.stockMove(d, { ...ctx, location: "A" }, "b", 10, "scan");
+  AP.stockMove(d, { ...ctx, location: "B" }, "b", 6, "scan");
+  AP.stockMove(d, ctx, "b", 4, "scan");
+  eq(at(0), "A=10,B=6 | qty 20", "in");
+  eq(d.movements.map((m) => m.location_id).join(","), "A,B,", "movements name the place");
+  AP.stockMove(d, { ...ctx, reason: "damaged" }, "b", -5, "scan");
+  eq(at(0), "A=9,B=6 | qty 15", "4 not placed, then 1 off the fullest");
+  AP.stockMove(d, { ...ctx, location: "B", reason: "damaged" }, "b", -7, "scan");
+  eq(at(0), "A=8 | qty 8", "6 off B, then 1 off A");
+  AP.stockMove(d, { ...ctx, short: true }, "b", -9, "sale");
+  eq(at(0), " | qty -1", "below zero: no place holds anything");
+  AP.stockMove(d, { ...ctx, location: "A" }, "b", 3, "scan");
+  eq(at(0), "A=2 | qty 2", "in to a place, up to the stock there is");
+  eq(AP.unplaced(d.item_places, d.items[0]), 0, "nothing unplaced");
+});
+await ok("places: saved and retired as save_location / retire_location do", () => {
+  const ctx = { shopId: "s", at: "2026-12-04T10:00:00Z" },
+    d = { locations: [AP.mainSite("s")], item_places: [] },
+    main = d.locations[0].id;
+  const w = AP.saveLocation(d, ctx, { kind: "site", code: "W2" }),
+    a = AP.saveLocation(d, ctx, { kind: "bin", parent: w, code: "A-01" });
+  let e = "";
+  try {
+    AP.saveLocation(d, ctx, { kind: "bin", parent: w, code: " a-01 " });
+  } catch (x) {
+    e = x.code;
+  }
+  eq(e, "err.placeTaken", "same code, other case");
+  try {
+    AP.saveLocation(d, ctx, { kind: "bin", code: "C-01" });
+  } catch (x) {
+    e = x.code;
+  }
+  eq(e, "err.placeSite", "a spot needs a site");
+  d.item_places.push({ item_id: "b", location_id: a, qty: 1 });
+  try {
+    AP.retireLocation(d, ctx, a);
+  } catch (x) {
+    e = x.code;
+  }
+  eq(e, "err.placeHolds", "holds stock");
+  try {
+    AP.retireLocation(d, ctx, w);
+  } catch (x) {
+    e = x.code;
+  }
+  eq(e, "err.placeHasSpots", "site with spots");
+  d.item_places.length = 0;
+  AP.retireLocation(d, ctx, a);
+  AP.saveLocation(d, ctx, { kind: "bin", parent: main, code: "A-01" });
+  eq(d.locations.filter((l) => !l.retired_at).map((l) => l.code).sort().join(","), "A-01,MAIN,W2", "code free again");
+});
+
 // ---------- Batch C ----------
 await ok("#12 the receipt lists every batch a sale took, with its units", () => {
   const shopId = "s",

@@ -1,7 +1,7 @@
 import { E, num } from "../lib/util.js";
 import { t, tn } from "../i18n/index.js";
 import * as count from "../lib/count.js";
-import { scanUi } from "../scanner.js";
+import { scanUi, usesPlaces } from "../scanner.js";
 import { cashierUi, isOwner, state } from "../data/store.js";
 import { CUR, SIGN } from "../lib/rates.js";
 
@@ -42,7 +42,7 @@ export default function scan() {
           scanUi.party,
         )}" placeholder="${E(t("scan.partyPh"))}"></label><datalist id="parties">${partyNames()
           .map((p) => `<option value="${E(p)}"></option>`)
-          .join("")}</datalist>`
+          .join("")}</datalist>${placeBox()}`
   }${
     // What one unit of this delivery cost (026): the owner's, kept for the
     // next scans of the same product like the batch no.
@@ -60,6 +60,19 @@ export default function scan() {
   )}</button></div><p class="mut mt">${t("scan.anyAngle")}</p><div id="rd"></div><input id="man" class="mt" placeholder="${E(
     t("scan.manual"),
   )}" data-input="manualScan">${ro ? "" : `<div id="cnt" class="mt">${countPanel()}</div>`}<div id="res" class="mt"></div></div>`;
+}
+
+// Where the stock goes into or comes from (032): typed, picked, or a shelf
+// spot's code scanned. Only once the shop has places besides its first site.
+function placeBox() {
+  if (!usesPlaces()) return "";
+  const live = state.locations.filter((l) => !l.retired_at),
+    now = live.find((l) => l.id == scanUi.place);
+  return `<label class="mt" id="splacel">${t("scan.place")}<input id="splace" data-input="scanPlace" list="placeList" maxlength="40" autocomplete="off" value="${E(
+    now?.code || "",
+  )}" placeholder="${E(t("scan.placePh"))}"></label><datalist id="placeList">${live
+    .map((l) => `<option value="${E(l.code)}">${E(l.name || "")}</option>`)
+    .join("")}</datalist>`;
 }
 
 /** Stock count: the list being counted, or its review before applying. */
