@@ -19,6 +19,8 @@ export const {
   deleteItem,
   adjust,
   writeOffLot,
+  blockLot,
+  unblockLot,
   createSale,
   voidSale,
   importItems,

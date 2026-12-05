@@ -180,12 +180,36 @@ export async function adjust(id, delta, note = "manual", expiry = null, reason =
   await commit();
 }
 
-// Mirrors write_off_expiry(): the whole lot leaves stock, with a reason (025).
+// Mirrors write_off_expiry(): the whole lot leaves stock, with a reason (025);
+// a no-date batch through write_off_batch() (034).
 export async function writeOffLot(lotId, note = "expired", reason = { code: "expired" }) {
   writable();
   const r = checkReason("remove", reason),
-    lot = db.lots.find((l) => l.id == lotId && l.shop_id == shopId()) || fail("err.lotNotFound");
-  apply.writeOff(db, { ...ctx(), reason: r.code, reasonText: r.text }, lot.item_id, lot.expiry, +lot.qty, note);
+    c = { ...ctx(), reason: r.code, reasonText: r.text },
+    nd = db.ulots.find((l) => l.id == lotId && l.shop_id == shopId());
+  if (nd) apply.writeOffBatch(db, c, { lot_id: nd.id, qty: +nd.qty, note });
+  else {
+    const lot = db.lots.find((l) => l.id == lotId && l.shop_id == shopId()) || fail("err.lotNotFound");
+    apply.writeOff(db, c, lot.item_id, lot.expiry, +lot.qty, note);
+  }
+  await commit();
+}
+
+// ---------- blocked batches (034) ----------
+const lotArgs = (id) => {
+  const l = [...db.lots, ...db.ulots].find((x) => x.id == id && x.shop_id == shopId()) || fail("err.lotNotFound");
+  return { item_id: l.item_id, expiry: l.expiry || null, lot_id: l.expiry ? null : l.id };
+};
+export async function blockLot(id, reason, note = "") {
+  writable();
+  if (state.role == "cashier") fail("err.noPerm");
+  apply.blockLot(db, ctx(), { ...lotArgs(id), reason, note });
+  await commit();
+}
+export async function unblockLot(id) {
+  writable();
+  if (state.role == "cashier") fail("err.noPerm");
+  apply.unblockLot(db, ctx(), lotArgs(id));
   await commit();
 }
 

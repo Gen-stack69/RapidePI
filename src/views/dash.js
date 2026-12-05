@@ -193,6 +193,14 @@ function activity(s) {
   }</div>`;
 }
 
+// Blocked batches (034): still in stock, never sold, so nobody forgets them.
+function blockedLine(s) {
+  const B = [...s.lots, ...(s.ulots || [])].filter((l) => l.blocked_at);
+  return B.length
+    ? `<div class="card"><a href="#exp" class="bad"><b>${tn("blk.dash", B.length, { u: num(B.reduce((a, l) => a + +l.qty, 0)) })}</b></a></div>`
+    : "";
+}
+
 export default function dash(s) {
   const I = s.items,
     units = I.reduce((a, i) => a + +i.qty, 0),
@@ -221,6 +229,7 @@ export default function dash(s) {
     ),
     tile("inv", "t-val", SIGN[ui.cur], t("dash.value"), fmtIn(val, ui.cur), t("dash.value.more", { retail: fmtIn(retail, ui.cur), n: num(units) })),
   ].join("")}</div>
+${blockedLine(s)}
 ${checks(s)}
 ${waiting(s)}
 <div class="charts">${salesChart(s)}${flowChart(s)}</div>

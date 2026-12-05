@@ -19,7 +19,7 @@ import { setPaper } from "./lib/receipt.js";
 import * as store from "./data/store.js";
 import { state, canWrite, isOwner, isCashier, cashierUi, CASHIER_SITE, CASHIER_URL } from "./data/store.js";
 import { PRICE_KEYS, waitingBoxes, packRow, importPlan } from "./data/fields.js";
-import { avgCost, unplaced } from "./data/apply.js";
+import { avgCost, unplaced, BLOCK_REASONS } from "./data/apply.js";
 import { err } from "./i18n/index.js";
 
 const fail = (code, params) => {
@@ -360,6 +360,42 @@ async function labelForm(title, fields, build) {
 }
 // A product's sticker: its own barcode if it has one, else its SKU.
 const itemLabel = (i, price) => ({ big: i.name, sub: i.sku, price: price && +i.price > 0 ? fmt(i.price) : "", code: i.barcode || i.sku });
+
+// ---- blocked batches (034) ----
+const lotById = (id) => state.lots.find((l) => l.id == id) || state.ulots.find((l) => l.id == id);
+// "Batch L2311A · exp. 31/12/27 · 24" (or "no date")
+const lotLabel = (l) =>
+  [l.batch ? `${t("exp.batchShort")} ${l.batch}` : "", l.expiry ? `${t("exp.short")} ${dateText(l.expiry)}` : t("inv.noDate"), num(l.qty)]
+    .filter(Boolean)
+    .join(" · ");
+/** Block the batches ids: one asks only why; several are ticked first (all,
+ *  when they were found by their batch number). */
+async function blockLots(ids, tickAll = true) {
+  if (!needWrite()) return;
+  const L = ids.map(lotById).filter(Boolean),
+    name = (l) => state.items.find((i) => i.id == l.item_id)?.name || "?";
+  if (!L.length) return;
+  let done = 0;
+  const f = await form(
+    L.length == 1 ? t("blk.title", { name: name(L[0]) }) : t("blk.findTitle"),
+    [
+      ...(L.length > 1 ? L.map((l) => ({ k: "l_" + l.id, label: `${name(l)} · ${lotLabel(l)}`, type: "checkbox", value: tickAll })) : []),
+      { k: "reason", label: t("blk.reason"), type: "select", value: "recalled", options: BLOCK_REASONS.map((r) => [r, t("blk.r." + r)]) },
+      { k: "note", label: t("blk.note"), hint: t("blk.noteHint") },
+    ],
+    t("blk.block"),
+    E(L.length == 1 ? `${lotLabel(L[0])}. ${t("blk.what")}` : t("blk.what")),
+    async (v) => {
+      const pick = L.length == 1 ? L : L.filter((l) => v["l_" + l.id]);
+      if (!pick.length) return t("blk.pickOne");
+      if (v.reason == "other" && !v.note.trim()) return t("err.needReason");
+      for (const l of pick) await store.blockLot(l.id, v.reason, v.note);
+      done = pick.length;
+      return "";
+    },
+  );
+  if (f) toast(tn("blk.done", done));
+}
 
 const needWrite = () => {
   if (canWrite()) return true;
@@ -1177,16 +1213,21 @@ const A = {
   },
   async writeOff(el) {
     if (!needWrite()) return;
-    const lot = state.lots.find((l) => l.id == el.dataset.id),
+    const lot = state.lots.find((l) => l.id == el.dataset.id) || state.ulots.find((l) => l.id == el.dataset.id),
       it = lot && state.items.find((i) => i.id == lot.item_id);
     if (!it) return;
     const n = +lot.qty; // read first: the lot is emptied by the write-off
-    // Asked in the app's own window, with why (025): "Expired" unless changed.
+    // Asked in the app's own window, with why (025): "Expired" unless changed;
+    // a blocked batch (034) starts from why it was blocked.
     const f = await form(
       t("exp.writeOff") + " – " + it.name,
-      reasonFields("remove", "expired"),
+      reasonFields("remove", lot.blocked_at ? { damaged: "damaged", recalled: "returned" }[lot.block_reason] || "other" : "expired"),
       t("exp.writeOff"),
-      E(t("ask.writeOff", { n, name: it.name, d: dateText(lot.expiry) })),
+      E(
+        lot.expiry
+          ? t("ask.writeOff", { n, name: it.name, d: dateText(lot.expiry) })
+          : t("ask.writeOffBatch", { n, name: it.name, b: lot.batch || "" }),
+      ),
       async (v) => {
         const why = reasonOf(v);
         if (why.why) return why.why;
@@ -1195,6 +1236,33 @@ const A = {
       },
     );
     if (f) toast(t("msg.writtenOff", { n, sku: it.sku }));
+  },
+  // ---- blocked batches (034) ----
+  lotBlock: (el) => blockLots([el.dataset.id]),
+  async lotUnblock(el) {
+    if (!needWrite()) return;
+    const lot = lotById(el.dataset.id),
+      it = lot && state.items.find((i) => i.id == lot.item_id);
+    if (!it || !confirm(t("blk.askUnblock", { name: it.name, b: lotLabel(lot) }))) return;
+    await store.unblockLot(lot.id);
+    toast(t("blk.unblocked", { name: it.name }));
+  },
+  // A recall notice names a batch number: find every batch with it (any
+  // product), or a product's batches, then tick the ones to block.
+  async blockFind() {
+    if (!needWrite()) return;
+    const f = await form(t("blk.findTitle"), [{ k: "q", label: t("blk.findLabel"), hint: t("blk.findHint"), required: true }], t("blk.findGo"));
+    if (!f) return;
+    const q = f.q.trim().toLowerCase(),
+      live = [...state.lots, ...state.ulots].filter((l) => !l.blocked_at && +l.qty > 0),
+      byBatch = live.filter((l) => String(l.batch || "").toLowerCase().includes(q)),
+      byItem = live.filter((l) => {
+        const it = state.items.find((i) => i.id == l.item_id);
+        return it && [it.sku, it.name, it.barcode].join(" ").toLowerCase().includes(q);
+      }),
+      L = byBatch.length ? byBatch : byItem;
+    if (!L.length) return toast(t("blk.none", { q: f.q.trim() }), true);
+    await blockLots(L.map((l) => l.id), byBatch.length > 0);
   },
   // ---- offline work ----
   async syncNow() {

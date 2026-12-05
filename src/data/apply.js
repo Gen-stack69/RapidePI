@@ -48,6 +48,31 @@ export const expiredQty = (db, itemId, now = today()) =>
   db.lots.filter((l) => l.item_id == itemId && l.expiry && l.expiry < now).reduce((a, l) => a + +l.qty, 0);
 const U = (db) => (db.ulots ||= []);
 
+// ---------- blocked batches (034) ----------
+export const BLOCK_REASONS = ["damaged", "recalled", "hold", "other"];
+/** The units of a product in blocked batches (dated and no-date). */
+export const blockedQty = (db, itemId) =>
+  [...db.lots, ...U(db)].filter((l) => l.item_id == itemId && l.blocked_at).reduce((a, l) => a + +l.qty, 0);
+// A dated batch by product and date; a no-date one by its id (as find_lot()).
+const lotOf = (db, a) =>
+  a.expiry ? db.lots.find((l) => l.item_id == a.item_id && l.expiry == a.expiry) : U(db).find((l) => l.id == a.lot_id && l.item_id == a.item_id);
+const blockedFail = (db, it) => fail("err.blocked", { name: it.name, n: Math.max(+it.qty - blockedQty(db, it.id), 0) });
+/** block_lot(): { item_id, expiry | lot_id, reason, note }. Gone already: nothing to do. */
+export function blockLot(db, ctx, a) {
+  db.items.find((i) => i.id == a.item_id && i.shop_id == ctx.shopId) || fail("err.itemNotFound");
+  if (!BLOCK_REASONS.includes(a.reason)) fail("err.needReason");
+  const note = String(a.note || "").trim().slice(0, 200);
+  if (a.reason == "other" && !note) fail("err.needReason");
+  const l = lotOf(db, a);
+  if (l) Object.assign(l, { blocked_at: l.blocked_at || at(ctx), block_reason: a.reason, block_note: note || null, blocked_by: ctx.userId ?? null });
+}
+/** unblock_lot(): { item_id, expiry | lot_id }. */
+export function unblockLot(db, ctx, a) {
+  db.items.find((i) => i.id == a.item_id && i.shop_id == ctx.shopId) || fail("err.itemNotFound");
+  const l = lotOf(db, a);
+  if (l) Object.assign(l, { blocked_at: null, block_reason: null, block_note: null, blocked_by: null });
+}
+
 // ---------- places (032) ----------
 const P = (db) => (db.item_places ||= []);
 /** place_take(): up to qty off one place; returns what it took. */
@@ -218,13 +243,20 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
     log("in", delta, expiry, back);
   } else {
     let left = -delta;
-    const lots = db.lots.filter((l) => l.item_id == it.id).sort((a, b) => (a.expiry < b.expiry ? -1 : 1)),
+    const all = db.lots.filter((l) => l.item_id == it.id).sort((a, b) => (a.expiry < b.expiry ? -1 : 1)),
       // no-date batches, the oldest delivery first (019)
-      ul = U(db)
+      allU = U(db)
         .filter((l) => l.item_id == it.id)
         .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))),
-      free = Math.max(+it.qty - [...lots, ...ul].reduce((a, l) => a + +l.qty, 0), 0),
+      free = Math.max(+it.qty - [...all, ...allU].reduce((a, l) => a + +l.qty, 0), 0),
+      // blocked batches (034) go last, and only for what already happened
+      // offline or a removal with a reason
+      lots = all.filter((l) => !l.blocked_at),
+      ul = allU.filter((l) => !l.blocked_at),
+      held = [...all, ...allU].filter((l) => l.blocked_at),
+      ok = ctx.short || !!ctx.reason,
       now = today();
+    if (first && !ok && held.some((l) => l.expiry == first)) blockedFail(db, it);
     const take = (lot) => {
       const n = Math.min(+lot.qty, left);
       if (!n) return;
@@ -242,6 +274,10 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
     }
     ul.forEach(take);
     lots.filter((l) => l.expiry < now).forEach(take);
+    if (left && held.some((l) => +l.qty > 0)) {
+      if (!ok) blockedFail(db, it);
+      held.forEach(take);
+    }
     if (left) log("out", left, null);
     drop(db.lots, (l) => l.qty <= 0);
     drop(U(db), (l) => l.qty <= 0);
@@ -349,6 +385,13 @@ export function sale(
     // allows it; a sale made offline goes through (the goods are gone), flagged.
     const old = expiredQty(db, item_id),
       now = today();
+    // 034: a blocked batch never sells online, whatever the settings; a sale
+    // made offline goes through, flagged.
+    const held = blockedQty(db, item_id);
+    if ((expiry && lotOf(db, { item_id, expiry })?.blocked_at) || (held > 0 && base > +it.qty - held)) {
+      if (!ctx.short) blockedFail(db, it);
+      if (!s.flags.includes("blocked")) s.flags.push("blocked");
+    }
     if ((expiry && expiry < now) || (old > 0 && base > +it.qty - old)) {
       if (!ctx.short && !db.settings[ctx.shopId]?.sell_expired)
         fail("err.expiredSale", { name: it.name, n: Math.max(+it.qty - old, 0) });
@@ -549,6 +592,36 @@ export function writeOff(db, ctx, itemId, expiry, qty, note = "expired") {
     note,
     expiry,
     batch,
+    sale_id: null,
+    created_at: at(ctx),
+    ...why(ctx),
+  });
+  autoReorder(db, it);
+  return it.qty;
+}
+
+/** write_off_batch() (034): what is left of one no-date batch, up to qty. */
+export function writeOffBatch(db, ctx, a) {
+  const lot = U(db).find((l) => l.id == a.lot_id),
+    it = lot && (db.items.find((i) => i.id == lot.item_id && i.shop_id == ctx.shopId) || fail("err.itemNotFound"));
+  if (!lot) return null;
+  const n = Math.min(+lot.qty, a.qty ?? +lot.qty);
+  if (!(n > 0)) return +it.qty;
+  lot.qty = +lot.qty - n;
+  drop(U(db), (l) => l.qty <= 0);
+  it.qty = +it.qty - n;
+  it.updated_at = new Date().toISOString();
+  trimPlaces(db, it);
+  db.movements.push({
+    id: uid(),
+    shop_id: it.shop_id,
+    item_id: it.id,
+    sku: it.sku,
+    type: "out",
+    qty: n,
+    note: a.note || "written off",
+    expiry: null,
+    batch: lot.batch || null,
     sale_id: null,
     created_at: at(ctx),
     ...why(ctx),
