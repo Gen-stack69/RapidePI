@@ -83,7 +83,8 @@ export function shown(s, bats = batchesOf(s), where = placesOf(s)) {
 }
 
 export function rows(s) {
-  const bats = batchesOf(s),
+  const q = ui.q.toLowerCase(), // a search for a batch no. opens that product's batch list
+    bats = batchesOf(s),
     where = placesOf(s),
     L = shown(s, bats, where);
   if (!L.length)
