@@ -359,7 +359,7 @@ The live database is at **033** (run and checked 4 Dec 2026); the next new migra
 1. ~~**Show who made each stock change**~~: done 4 Dec (PR #65).
 2. **Locations**, in three updates: (1) places, and receiving / shipping into and out of them (`032`, live 4 Dec); (2) moving stock between places without changing totals, orders received into a place, counting by place (`033`, live 4 Dec); (3) stock-by-place reports and the place in Movements (with 2). All three are done. The plan is in `tasks/todo.md`. Which batch sits in which place waits for step 3. Very busy warehouses (thousands of changes a day) will also need phones to keep less history than the 10,000-movement copy.
 3. **Only once a real warehouse or distributor uses the app and asks:** holding stock for outbound orders, then picking and sending out with the soonest-expiring batch first. Build these from how that customer actually works.
-4. ~~**Barcode and shelf labels**~~: done 5 Dec. Shop & backup → Places and Inventory print stickers (`src/lib/barcode.js` draws EAN-13 / Code 128, `src/lib/labels.js` lays out an A4 sheet of 24 at 70 × 37 mm or one per page on a 50 × 30 / 40 × 30 mm label printer). No database step.
+4. ~~**Barcode and shelf labels**~~: done 5 Dec. Shop & backup → Places and Inventory print stickers (`src/lib/barcode.js` draws EAN-13 / Code 128, `src/lib/labels.js` lays out an A4 sticker sheet of 24 at 70 × 37 mm, 8 big labels of 105 × 74 mm on plain A4 paper to cut out, or one per page on a 50 × 30 / 40 × 30 mm label printer). No database step.
 5. Later: importing sales from other tills, long-range reports.
 
 **Housekeeping:**

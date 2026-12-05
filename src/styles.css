@@ -1386,6 +1386,35 @@ table.cart td {
     padding-top: 0.5mm;
     break-after: page;
   }
+  /* Plain A4 paper: 8 big labels of 105 x 74 mm, with light cut lines. */
+  body.printing .lab-a4big .lpage {
+    page: lab-a4;
+    display: grid;
+    grid-template-columns: repeat(2, 105mm);
+    grid-auto-rows: 74mm;
+    padding-top: 0.5mm;
+    break-after: page;
+  }
+  body.printing .lab-a4big .lab {
+    padding: 6mm 8mm 5mm;
+    border: 0.2mm dashed #aaa;
+  }
+  body.printing .lab-a4big .lab .lb {
+    font-size: 17px;
+  }
+  body.printing .lab-a4big .lab.lplace .lb {
+    font-size: 34px;
+  }
+  body.printing .lab-a4big .lab .ls,
+  body.printing .lab-a4big .lab .lc {
+    font-size: 12px;
+  }
+  body.printing .lab-a4big .lab .lp {
+    font-size: 18px;
+  }
+  body.printing .lab-a4big .lab .lbc {
+    margin-top: 2mm;
+  }
   body.printing .lab-5030 .lab {
     page: lab-5030;
     width: 50mm;

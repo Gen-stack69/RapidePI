@@ -1650,6 +1650,9 @@ await ok("sticker sheet: 24 per A4 page, used stickers skipped; one per page on 
   eq(a4.match(/class="lpage"/g).length, 2, "32 cells = 2 sheets");
   eq(a4.match(/class="lab"/g).length, 32, "5 blank + 27 stickers");
   eq(a4.match(/<svg/g).length, 27, "a barcode on each sticker");
+  const big = LB.labelSheet(L, "a4big", 3);
+  eq(big.match(/class="lpage"/g).length, 4, "30 cells at 8 per page = 4 pages");
+  eq(big.includes("lab-a4big"), true, "big layout");
   const one = LB.labelSheet(L.slice(0, 3), "l5030");
   eq(one.includes("lab-5030") && !one.includes("lpage"), true, "label printer layout");
   eq(LB.labelSheet([{ big: "ຂ້າວ", code: "ຂ້າວ" }], "l4030").includes("<svg"), false, "no barcode for Lao code");
