@@ -1358,6 +1358,102 @@ table.cart td {
   @page {
     margin: 2mm;
   }
+  /* Barcode stickers (lib/labels.js): an A4 sheet of 3 x 8 stickers of
+     70 x 37 mm, or one sticker per page on a label printer. Sizes in mm so
+     each one lands on its sticker; no page margin. */
+  @page lab-a4 {
+    size: A4;
+    margin: 0;
+  }
+  @page lab-5030 {
+    size: 50mm 30mm;
+    margin: 0;
+  }
+  @page lab-4030 {
+    size: 40mm 30mm;
+    margin: 0;
+  }
+  body.printing .labels {
+    font: 8px "RAPIDE POS-IMS PDF", "Noto Sans Lao", sans-serif;
+    color: #000;
+    background: #fff;
+  }
+  body.printing .lab-a4 .lpage {
+    page: lab-a4;
+    display: grid;
+    grid-template-columns: repeat(3, 70mm);
+    grid-auto-rows: 37mm;
+    padding-top: 0.5mm;
+    break-after: page;
+  }
+  body.printing .lab-5030 .lab {
+    page: lab-5030;
+    width: 50mm;
+    height: 30mm;
+    padding: 1.5mm 2mm;
+    break-after: page;
+  }
+  body.printing .lab-4030 .lab {
+    page: lab-4030;
+    width: 40mm;
+    height: 30mm;
+    padding: 1.5mm 1.5mm;
+    break-after: page;
+  }
+  body.printing .labels .lpage:last-child,
+  body.printing .labels .lab:last-child {
+    break-after: auto;
+  }
+  body.printing .lab {
+    box-sizing: border-box;
+    padding: 2.5mm 3.5mm;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  body.printing .lab .lb {
+    font-size: 11px;
+    line-height: 1.2;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    flex: none;
+  }
+  body.printing .lab.lplace .lb {
+    font-size: 20px;
+    -webkit-line-clamp: 1;
+  }
+  body.printing .lab-4030 .lab.lplace .lb,
+  body.printing .lab-5030 .lab.lplace .lb {
+    font-size: 15px;
+  }
+  body.printing .lab .ls,
+  body.printing .lab .lp {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: none;
+  }
+  body.printing .lab .lp {
+    font-size: 11px;
+    font-weight: 700;
+  }
+  body.printing .lab .lbc {
+    flex: 1 1 0;
+    min-height: 6mm;
+    margin-top: 0.8mm;
+  }
+  body.printing .lab .bc {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  body.printing .lab .lc {
+    text-align: center;
+    letter-spacing: 0.5px;
+    flex: none;
+  }
   /* A printed report, laid out like a warehouse form (lib/report.js): A4
      sideways, black on white, numbered rows, totals, signatures. */
   @page report {

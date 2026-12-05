@@ -146,7 +146,9 @@ function places(s) {
     .join("");
   return `<div class="card"><h3>${t("loc.title")}</h3><p class="mut">${t("loc.help")}</p>${sites}<p class="mut mt">${t("loc.unplaced")}: ${num(
     Math.max(loose, 0),
-  )}</p>${edit ? `<div class="row mt"><button class="b" data-act="locAdd" data-kind="site">+ ${t("loc.addSite")}</button></div>` : ""}</div>`;
+  )}</p><div class="row mt">${edit ? `<button class="b" data-act="locAdd" data-kind="site">+ ${t("loc.addSite")}</button>` : ""}${
+    live.some((l) => l.kind == "bin") ? `<button class="g" data-act="locLabels">🏷️ ${t("lbl.print")}</button>` : ""
+  }</div></div>`;
 }
 
 // Owner only: who can log in to this shop, and codes for new cashiers.
