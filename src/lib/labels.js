@@ -11,7 +11,8 @@
 import { E } from "./util.js";
 import { barcodeSvg } from "./barcode.js";
 
-export const LAYOUTS = ["a4", "a4big", "l5030", "l4030"];
+// Plain A4 first: it suits anyone without sticker paper or a label printer.
+export const LAYOUTS = ["a4big", "a4", "l5030", "l4030"];
 /** Labels per A4 page; the other layouts print one label per page. */
 export const PER_SHEET = { a4: 24, a4big: 8 };
 /** The most stickers printed at once: more is a mistake, or a very long print. */

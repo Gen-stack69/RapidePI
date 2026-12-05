@@ -334,7 +334,14 @@ async function labelForm(title, fields, build) {
       title,
       [
         ...fields,
-        { k: "layout", label: t("lbl.layout"), type: "select", value: LAYOUTS.includes(last) ? last : "a4", options: LAYOUTS.map((k) => [k, t("lbl." + k)]) },
+        {
+          k: "layout",
+          label: t("lbl.layout"),
+          type: "select",
+          value: LAYOUTS.includes(last) ? last : LAYOUTS[0],
+          options: LAYOUTS.map((k) => [k, t("lbl." + k)]),
+          hint: t("lbl.layoutHint"),
+        },
         { k: "skip", label: t("lbl.skip"), type: "number", value: 0, showIf: ["layout", Object.keys(PER_SHEET).join("|")] },
       ],
       t("lbl.print"),
