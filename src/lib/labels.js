@@ -1,16 +1,19 @@
 // Barcode stickers for shelf spots and products, printed through the same
 // print path as reports (printHtml in lib/export.js); the print dialog also
-// saves them as a PDF. Two kinds of paper:
+// saves them as a PDF. The kinds of paper:
 // - "a4": a normal printer and an A4 sticker sheet, 3 across and 8 down
 //   (24 stickers of 70 x 37 mm, the common sheet). Stickers already peeled
 //   off a sheet can be skipped, so a half-used sheet still lines up.
+// - "a4big": plain A4 paper, 2 across and 4 down (8 labels of 105 x 74 mm,
+//   with cut lines), for shops with no sticker paper yet, or big shelf signs.
 // - "l5030" / "l4030": a small label printer, one sticker per page
 //   (50 x 30 mm or 40 x 30 mm).
 import { E } from "./util.js";
 import { barcodeSvg } from "./barcode.js";
 
-export const LAYOUTS = ["a4", "l5030", "l4030"];
-export const PER_SHEET = 24;
+export const LAYOUTS = ["a4", "a4big", "l5030", "l4030"];
+/** Labels per A4 page; the other layouts print one label per page. */
+export const PER_SHEET = { a4: 24, a4big: 8 };
 /** The most stickers printed at once: more is a mistake, or a very long print. */
 export const MAX_LABELS = 1000;
 
@@ -25,11 +28,12 @@ const label = (l) => {
 
 /** The stickers as printable HTML. skip: stickers already used on the first A4 sheet. */
 export function labelSheet(labels, layout, skip = 0) {
-  if (layout != "a4") return `<div class="labels lab-${layout.slice(1)}">${labels.map(label).join("")}</div>`;
-  const cells = [...Array(Math.min(Math.max(0, Math.floor(skip) || 0), PER_SHEET - 1)).fill('<div class="lab"></div>'), ...labels.map(label)],
+  const per = PER_SHEET[layout];
+  if (!per) return `<div class="labels lab-${layout.slice(1)}">${labels.map(label).join("")}</div>`;
+  const cells = [...Array(Math.min(Math.max(0, Math.floor(skip) || 0), per - 1)).fill('<div class="lab"></div>'), ...labels.map(label)],
     pages = [];
-  for (let i = 0; i < cells.length; i += PER_SHEET) pages.push(`<div class="lpage">${cells.slice(i, i + PER_SHEET).join("")}</div>`);
-  return `<div class="labels lab-a4">${pages.join("")}</div>`;
+  for (let i = 0; i < cells.length; i += per) pages.push(`<div class="lpage">${cells.slice(i, i + per).join("")}</div>`);
+  return `<div class="labels lab-${layout}">${pages.join("")}</div>`;
 }
 
 /** Each label n times (n rounded down; nothing for 0 or less). */

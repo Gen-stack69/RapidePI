@@ -1021,6 +1021,7 @@ export default {
   "lbl.titleItem": "Labels for {name}",
   "lbl.layout": "Paper",
   "lbl.a4": "A4 sticker sheet, 24 per page (70 × 37 mm)",
+  "lbl.a4big": "Plain A4 paper, 8 big labels per page (105 × 74 mm), to cut out",
   "lbl.l5030": "Label printer, 50 × 30 mm",
   "lbl.l4030": "Label printer, 40 × 30 mm",
   "lbl.skip": "Stickers already used on the sheet",

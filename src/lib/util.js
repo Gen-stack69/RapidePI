@@ -43,6 +43,7 @@ export function toast(msg, bad) {
 //   tools    [{ act, label }]: buttons beside the field, run through the
 //            page's data-act handlers with data-for naming the field
 //   showIf   [otherField, value]: only shown while that field has that value
+//            ("a|b": either value)
 //   hint     small text under the field
 // check(values): runs on Save with the dialog still open, and may save too. A
 // message back (or an error thrown) is shown in the dialog, which stays open
@@ -97,7 +98,7 @@ export function form(title, fields, okLabel = t("btn.save"), note = "", check = 
   const sync = () =>
     fm.querySelectorAll("[data-show-if]").forEach((l) => {
       const [k, v] = l.dataset.showIf.split("=");
-      l.hidden = fm.elements[k]?.value != v;
+      l.hidden = !v.split("|").includes(fm.elements[k]?.value);
     });
   fm.addEventListener("change", sync);
   sync();

@@ -11,7 +11,7 @@ import { $, E, toast, form, pickPhoto, checkExpiry, slashDate, dateText, fmt, nu
 import { t, tn, errText, setLang, other, applyStatic, fDateTime, fTime } from "./i18n/index.js";
 import { readTable, guessKind, guessColumns, build, KINDS } from "./lib/importer.js";
 import { exportSet, exportZip, exportOrder, printHtml } from "./lib/export.js";
-import { labelSheet, copies, LAYOUTS, MAX_LABELS } from "./lib/labels.js";
+import { labelSheet, copies, LAYOUTS, MAX_LABELS, PER_SHEET } from "./lib/labels.js";
 import { bars } from "./lib/barcode.js";
 import { toCome } from "./lib/report.js";
 import { toCsv } from "./lib/csv.js";
@@ -335,7 +335,7 @@ async function labelForm(title, fields, build) {
       [
         ...fields,
         { k: "layout", label: t("lbl.layout"), type: "select", value: LAYOUTS.includes(last) ? last : "a4", options: LAYOUTS.map((k) => [k, t("lbl." + k)]) },
-        { k: "skip", label: t("lbl.skip"), type: "number", value: 0, showIf: ["layout", "a4"] },
+        { k: "skip", label: t("lbl.skip"), type: "number", value: 0, showIf: ["layout", Object.keys(PER_SHEET).join("|")] },
       ],
       t("lbl.print"),
       E(t("lbl.note")),
@@ -348,7 +348,7 @@ async function labelForm(title, fields, build) {
   localStorage[LAYOUT_KEY] = f.layout;
   const L = build(f),
     noBars = L.filter((l) => !bars(l.code)).length;
-  await printHtml(labelSheet(L, f.layout, f.layout == "a4" ? +f.skip : 0));
+  await printHtml(labelSheet(L, f.layout, PER_SHEET[f.layout] ? +f.skip : 0));
   if (noBars) toast(tn("lbl.noBars", noBars), true);
 }
 // A product's sticker: its own barcode if it has one, else its SKU.
