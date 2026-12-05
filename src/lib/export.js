@@ -118,12 +118,13 @@ export const sets = (s) => {
         }),
     ],
     Expiry: [
-      ["SKU", "Name", "Expiry", "Qty", "Value (LAK)", "Batch"],
+      // "Blocked" (034) last, so files read before it still line up
+      ["SKU", "Name", "Expiry", "Qty", "Value (LAK)", "Batch", "Blocked"],
       ...(s.lots || [])
         .filter((l) => byId.has(l.item_id))
         .map((l) => {
           const i = byId.get(l.item_id);
-          return [i.sku, i.name, l.expiry, +l.qty, l.qty * i.cost, l.batch || ""];
+          return [i.sku, i.name, l.expiry, +l.qty, l.qty * i.cost, l.batch || "", l.block_reason || ""];
         }),
     ],
     // One row per product line of an order (029).

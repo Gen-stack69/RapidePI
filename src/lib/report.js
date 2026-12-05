@@ -211,7 +211,16 @@ const BUILD = {
         per
           .get(i.id)
           .sort((a, b) => String(a.expiry).localeCompare(String(b.expiry)))
-          .map((l) => [l.batch || "", dmy(l.expiry), daysLeft(l.expiry), word(l.expiry), +l.qty, +i.cost, l.qty * i.cost]),
+          // a blocked batch (034) says so first
+          .map((l) => [
+            l.batch || "",
+            dmy(l.expiry),
+            daysLeft(l.expiry),
+            (l.blocked_at ? `⛔ ${t("blk.r." + l.block_reason)} · ` : "") + word(l.expiry),
+            +l.qty,
+            +i.cost,
+            l.qty * i.cost,
+          ]),
       );
       return {
         title: `${i.sku} · ${i.name}` + (i.unit ? ` (${i.unit})` : ""),

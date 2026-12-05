@@ -124,7 +124,7 @@ export function rows(s) {
               B[0].batch ? ` · ${t("exp.batchShort")} ${E(B[0].batch)}` : ""
             } · ${num(B[0].qty)}</small>${blockTag(B[0])}${ro ? "" : ` <span class="blk1">${blockBtns(B[0])}</span>`}`
           : B.length > 1
-            ? `<br><button type="button" class="bt${open ? " on" : ""}${B.some((l) => cls(l) == "warn") ? " warn" : ""}" data-act="invBatches" data-id="${id}" aria-expanded="${!!open}"><i class="chev" aria-hidden="true">▸</i><span class="bt-t"><b>${t("inv.batchesN", { n: B.length })}</b><span>${
+            ? `<br><button type="button" class="bt${open ? " on" : ""}${B.some((l) => cls(l) == "warn") ? " warn" : ""}" data-act="invBatches" data-id="${id}" aria-expanded="${!!open}"><i class="chev" aria-hidden="true">▸</i><span class="bt-t"><b>${t("inv.batchesN", { n: B.length })}${B.some((l) => l.blocked_at) ? " ⛔" : ""}</b><span>${
                 B[0].expiry ? `${t("exp.short")} ${dateText(B[0].expiry)}` : t("inv.noDate")
               }</span>${nums(B) ? `<small class="bt-n">${nums(B)}</small>` : ""}</span></button>`
             : "",
