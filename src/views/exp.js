@@ -4,7 +4,7 @@
 // what has just come in, to check its batch number and date.
 import { E, num, fmt, dateText, dt } from "../lib/util.js";
 import { t, tn } from "../i18n/index.js";
-import { isOwner } from "../data/store.js";
+import { isOwner, canWrite, cashierUi } from "../data/store.js";
 import { daysLeft, status, SOON_DAYS, lastReceived, undatedBatches } from "../lib/expiry.js";
 
 // q: search text. view: date | batch | latest | nobatch
@@ -16,6 +16,18 @@ const BATCH_FIRST = [2, 0, 1, 3, 4, 5, 6];
 const RECENT_DAYS = 30; // how far back "Latest arrivals" looks
 
 const key = (lot) => lot.item_id + "|" + lot.expiry;
+
+// Blocked batches (034): a tag, and Block / Unblock (+ Write off for a no-date
+// batch) for owners and managers.
+export const blockTag = (lot) => (lot.blocked_at ? ` <span class="tag bad">⛔ ${t("blk.r." + lot.block_reason)}</span>` : "");
+export const blockBtns = (lot) =>
+  !canWrite() || cashierUi()
+    ? ""
+    : lot.blocked_at
+      ? `<button class="g" data-act="lotUnblock" data-id="${E(lot.id)}">${t("blk.unblock")}</button> ${
+          lot.expiry ? "" : `<button class="g" data-act="writeOff" data-id="${E(lot.id)}">${t("exp.writeOff")}</button> `
+        }`
+      : `<button class="g" data-act="lotBlock" data-id="${E(lot.id)}">${t("blk.block")}</button> `;
 
 // Batches received in the last RECENT_DAYS, newest first.
 function recent(lots, rec) {
@@ -46,7 +58,8 @@ export function lists(s) {
       st = dated ? status(lot.expiry) : "ok",
       when = rec && rec.get(key(lot));
     // A batch close to its date can sell for less (the till offers that price).
-    const cut = lot.price != null ? ` <span class="tag warn">${t("exp.priceTag", { p: fmt(lot.price) })}</span>` : "",
+    const cut =
+        (lot.price != null ? ` <span class="tag warn">${t("exp.priceTag", { p: fmt(lot.price) })}</span>` : "") + blockTag(lot),
       priceBtn =
         dated && isOwner() && st != "ok"
           ? `<button class="g" data-act="lotPrice" data-item="${E(lot.item_id)}" data-exp="${E(lot.expiry)}">${t("exp.setPrice")}</button> `
@@ -64,12 +77,13 @@ export function lists(s) {
       td(5, num(lot.qty)),
       td(6, fmt(lot.qty * it.cost)),
     ];
-    // A no-date batch: give it a date, or fix its number (no write-off by date).
-    const acts = dated
+    // A no-date batch: give it a date, or fix its number (no write-off by
+    // date; a blocked one can be written off by itself, 034).
+    const acts = blockBtns(lot) + (dated
       ? `${priceBtn}<button class="g" data-act="writeOff" data-id="${E(lot.id)}">${t("exp.writeOff")}</button> <button class="g" data-act="lotDate" data-id="${E(
           lot.id,
         )}">${t("exp.changeDate")}</button> <button class="g" data-act="lotBatch" data-id="${E(lot.id)}">`
-      : `<button class="g" data-act="lotDate" data-id="${E(lot.id)}">${t("exp.addDate")}</button> <button class="g" data-act="lotBatch" data-id="${E(lot.id)}">`;
+      : `<button class="g" data-act="lotDate" data-id="${E(lot.id)}">${t("exp.addDate")}</button> <button class="g" data-act="lotBatch" data-id="${E(lot.id)}">`);
     return `<tr>${order.map((j) => cells[j]).join("")}${rec ? td(7, when ? dt(when) : "—") : ""}<td class="act">${acts}${t(
       lot.batch ? "exp.editBatch" : "exp.addBatch",
     )}</button></td></tr>`;
@@ -112,7 +126,10 @@ export function lists(s) {
     }
     return out;
   };
+  const blocked = [...lots, ...undated].filter((x) => x.blocked_at);
   const parts = [
+    // only shown when there is some (034)
+    ...(blocked.length ? [[t("blk.listH"), blocked, ""]] : []),
     [t("exp.listExpired"), expired, t("exp.noneExpired")],
     ...bands(soon).map(([h, L]) => [h, L, t("exp.noneSoon")]),
     [t("exp.listAll"), lots.filter((x) => status(x.expiry) == "ok"), t("exp.noneDated")],
@@ -155,7 +172,7 @@ export default function exp(s) {
     ["nobatch", t("exp.view.noBatch", { n: noBatch })],
   ]
     .map(([v, label]) => `<option value="${v}"${v == ui.view ? " selected" : ""}>${E(label)}</option>`)
-    .join("")}</select></div></div>`;
+    .join("")}</select>${canWrite() && !cashierUi() ? `<button class="g" data-act="blockFind">${t("blk.find")}</button>` : ""}</div></div>`;
   return `${warn}<div class="stats">${[
     ["exp.expired", expired, "bad"],
     ["exp.soon", soon, "warn"],

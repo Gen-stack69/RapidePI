@@ -5,6 +5,7 @@ import { waitingBoxes } from "../data/fields.js";
 import { status, undatedBatches } from "../lib/expiry.js";
 import { SIGN } from "../lib/rates.js";
 import { unplaced } from "../data/apply.js";
+import { blockTag, blockBtns } from "./exp.js";
 import { usesPlaces } from "../scanner.js";
 
 // q: search text. f: all | consumable | durable | soon | expired | loss. s: sort order (SORTS)
@@ -121,9 +122,9 @@ export function rows(s) {
         B.length == 1
           ? `<br><small class="${cls(B[0])}">${when(B[0])}${
               B[0].batch ? ` · ${t("exp.batchShort")} ${E(B[0].batch)}` : ""
-            } · ${num(B[0].qty)}</small>`
+            } · ${num(B[0].qty)}</small>${blockTag(B[0])}${ro ? "" : ` <span class="blk1">${blockBtns(B[0])}</span>`}`
           : B.length > 1
-            ? `<br><button type="button" class="bt${open ? " on" : ""}${B.some((l) => cls(l) == "warn") ? " warn" : ""}" data-act="invBatches" data-id="${id}" aria-expanded="${!!open}"><i class="chev" aria-hidden="true">▸</i><span class="bt-t"><b>${t("inv.batchesN", { n: B.length })}</b><span>${
+            ? `<br><button type="button" class="bt${open ? " on" : ""}${B.some((l) => cls(l) == "warn") ? " warn" : ""}" data-act="invBatches" data-id="${id}" aria-expanded="${!!open}"><i class="chev" aria-hidden="true">▸</i><span class="bt-t"><b>${t("inv.batchesN", { n: B.length })}${B.some((l) => l.blocked_at) ? " ⛔" : ""}</b><span>${
                 B[0].expiry ? `${t("exp.short")} ${dateText(B[0].expiry)}` : t("inv.noDate")
               }</span>${nums(B) ? `<small class="bt-n">${nums(B)}</small>` : ""}</span></button>`
             : "",
@@ -131,9 +132,9 @@ export function rows(s) {
         B.length > 1
           ? `<tr class="bd${open ? " open" : ""}" data-for="${id}"><td colspan="9"><div class="bdw"><div class="bl">${B.map(
               (l) =>
-                `<div class="br ${cls(l)}"><span>${when(l)}</span><span>${batchNo(l)}</span><span class="q">${num(
+                `<div class="br ${cls(l)}"><span>${when(l)}${blockTag(l)}</span><span>${batchNo(l)}</span><span class="q">${num(
                   l.qty,
-                )}${i.unit ? " " + E(i.unit) : ""}</span><span>${ro ? "" : `<button class="g" data-act="lotBatch" ${
+                )}${i.unit ? " " + E(i.unit) : ""}</span><span>${ro ? "" : `${blockBtns(l)}<button class="g" data-act="lotBatch" ${
                   `data-id="${E(l.id)}"`
                 }>${t(
                   l.batch ? "exp.editBatch" : "exp.addBatch",
@@ -223,7 +224,9 @@ export default function inv(s) {
     (f) => `<option value="${f}"${f == ui.f ? " selected" : ""}>${t("inv.f." + f)}</option>`,
   ).join("")}</select><select data-input="invSort" aria-label="${E(t("inv.sortBy"))}">${SORTS.map(
     (k) => `<option value="${k}"${k == ui.s ? " selected" : ""}>${t("inv.s." + k)}</option>`,
-  ).join("")}</select>${cashierUi() ? "" : `<button class="g" data-act="invLabels">🏷️ ${t("lbl.print")}</button>`}</div></div><div class="card ts"><table class="rt"><thead><tr>${COLS.map(
+  ).join("")}</select>${
+    cashierUi() ? "" : `<button class="g" data-act="invLabels">🏷️ ${t("lbl.print")}</button><button class="g" data-act="blockFind">${t("blk.find")}</button>`
+  }</div></div><div class="card ts"><table class="rt"><thead><tr>${COLS.map(
     (k) => `<th>${t(k)}</th>`,
   ).join("")}<th></th></tr></thead><tbody id="tb">${rows(s)}</tbody></table></div>`;
 }

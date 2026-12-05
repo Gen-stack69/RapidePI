@@ -30,6 +30,10 @@ function friendly(e) {
   // 025
   const taken = /barcode taken: (.+)$/im.exec(m);
   if (taken) return err("err.dupBarcode", { name: taken[1] });
+  // 034
+  const held = /blocked stock: (.+?) has (\S+) that can be sold/i.exec(m);
+  if (held) return err("err.blocked", { name: state.items.find((i) => i.sku == held[1])?.name || held[1], n: held[2] });
+  if (/can block stock/i.test(m)) return err("err.noPerm");
   const old = /expired stock: (.+?) has (\S+) in date/i.exec(m);
   if (old) return err("err.expiredSale", { name: state.items.find((i) => i.sku == old[1])?.name || old[1], n: old[2] });
   if (/a reason is needed|unknown reason/i.test(m)) return err("err.needReason");
@@ -535,8 +539,30 @@ export const setLotBatch = (itemId, expiry, batch, add = true) =>
 // server id yet.
 export async function writeOffLot(id, note = "expired", reason = { code: "expired" }) {
   const r = checkReason("remove", reason),
-    lot = state.lots.find((l) => l.id == id) || fail("err.lotNotFound");
+    lot = state.lots.find((l) => l.id == id),
+    nd = !lot && (state.ulots.find((l) => l.id == id) || fail("err.lotNotFound"));
+  // a no-date batch (034) by its id
+  if (nd) return queued("writeoffBatch", { lot_id: nd.id, item_id: nd.item_id, qty: +nd.qty, note, reason: r.code, reason_text: r.text });
   await queued("writeoff", { item_id: lot.item_id, expiry: lot.expiry, qty: +lot.qty, note, reason: r.code, reason_text: r.text });
+}
+
+// ---------- blocked batches (034) ----------
+// A dated batch by product and date (a phone that received it offline knows
+// no server id), a no-date one by its id. Checked here first, then queued.
+const lotArgs = (id) => {
+  const l = state.lots.find((x) => x.id == id) || state.ulots.find((x) => x.id == id) || fail("err.lotNotFound");
+  return { item_id: l.item_id, expiry: l.expiry || null, lot_id: l.expiry ? null : l.id };
+};
+const lotCopy = () => ({ items: state.items, lots: state.lots.map((l) => ({ ...l })), ulots: state.ulots.map((l) => ({ ...l })) });
+export function blockLot(id, reason, note = "") {
+  if (state.role == "cashier") fail("err.noPerm");
+  const a = { ...lotArgs(id), reason, note: String(note || "").trim() };
+  apply.blockLot(lotCopy(), { shopId: state.shop.id }, a);
+  return queued("block", a);
+}
+export function unblockLot(id) {
+  if (state.role == "cashier") fail("err.noPerm");
+  return queued("unblock", lotArgs(id));
 }
 
 // lines: [{ item_id, qty }]. The till's price goes along: the server uses it
@@ -650,6 +676,18 @@ const SEND = {
       p_at: r.at,
     }),
   close: (r, a) => rpc("close_order", { p_order: a.order_id }),
+  block: (r, a) =>
+    rpc("block_lot", { p_item: a.item_id, p_expiry: a.expiry ?? null, p_lot: a.lot_id ?? null, p_reason: a.reason, p_note: a.note || null }),
+  unblock: (r, a) => rpc("unblock_lot", { p_item: a.item_id, p_expiry: a.expiry ?? null, p_lot: a.lot_id ?? null }),
+  writeoffBatch: (r, a) =>
+    rpc("write_off_batch", {
+      p_lot: a.lot_id,
+      p_qty: a.qty,
+      p_note: a.note,
+      p_client_id: r.id,
+      p_at: r.at,
+      ...reasonParams(a),
+    }),
   writeoff: (r, a) =>
     rpc("write_off_expiry", {
       p_item: a.item_id,
@@ -704,6 +742,9 @@ function applyRecord(db, r) {
     }
     if (r.op == "recv") apply.receiveLine(db, { ...ctx, location: a.location }, a);
     if (r.op == "move") apply.moveStock(db, ctx, a);
+    if (r.op == "block") apply.blockLot(db, ctx, a);
+    if (r.op == "unblock") apply.unblockLot(db, ctx, a);
+    if (r.op == "writeoffBatch") apply.writeOffBatch(db, ctx, a);
     if (r.op == "close") apply.closeOrder(db, ctx, a.order_id);
   } catch {
     // The product is gone from this copy, say. The server decides when it's sent.

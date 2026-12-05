@@ -2072,5 +2072,109 @@ await ok("what the app queues for moves and orders (remote.js SEND) names exactl
   }
 });
 
+// ---------- 034: blocked batches ----------
+console.log("\nBlocked batches (034)");
+await applyMigration(db, "034_blocked_batches.sql");
+const kItem = (await one(R1, "insert into items (shop_id, sku, name, price, kind) values ($1, 'BK-1', 'Milk', 6000, 'consumable') returning id", [shopR])).id;
+const kAdjust = (user, delta, cid, { expiry = null, note = "scan", offline = false, reason = null } = {}) =>
+  one(
+    user,
+    "select adjust_stock($1, $2::numeric, $3::text, $4::date, $5::text, null::timestamptz, $6, $7::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text, null::uuid) q",
+    [kItem, delta, note, expiry, cid, offline, reason],
+  );
+const kLots = async () =>
+  (await one(R1, "select string_agg(coalesce(expiry::text, batch) || '=' || qty::numeric::text || case when blocked_at is not null then '!' || block_reason else '' end, ',' order by expiry nulls last) s from lots where item_id = $1", [kItem])).s;
+const block = (user, expiry, lot, reason, note = null) =>
+  as(user, "select block_lot($1, $2::date, $3::uuid, $4::text, $5::text)", [kItem, expiry, lot, reason, note]);
+const unblock = (user, expiry, lot) => as(user, "select unblock_lot($1, $2::date, $3::uuid)", [kItem, expiry, lot]);
+await kAdjust(R1, 10, "bk-in-0001", { expiry: "2099-01-01" });
+await kAdjust(R1, 5, "bk-in-0002", { expiry: "2099-06-01" });
+await rejects("a cashier cannot block a batch", () => block(R2, "2099-01-01", null, "recalled"));
+await rejects("another shop cannot block this shop's batch", () => block(B, "2099-01-01", null, "recalled"));
+await rejects("an unknown block reason is refused", () => block(R1, "2099-01-01", null, "lunch"));
+await rejects("'other' needs a note to block", () => block(R1, "2099-01-01", null, "other", "  "));
+await rejects("anonymous cannot block", () => block(null, "2099-01-01", null, "recalled"));
+await ok("the owner blocks one batch; the other is untouched", async () => {
+  await block(R1, "2099-01-01", null, "recalled", " recall notice 12 ");
+  eq(await kLots(), "2099-01-01=10!recalled,2099-06-01=5", "lots");
+  const l = await one(R1, "select block_note, blocked_by from lots where item_id = $1 and expiry = '2099-01-01'", [kItem]);
+  eq(`${l.block_note}/${l.blocked_by}`, `recall notice 12/${R1}`, "note and who");
+});
+await ok("a sale takes the good batch, even though the blocked one expires sooner", async () => {
+  await sellR(R2, "bk-sale-0001", [{ item_id: kItem, qty: 4 }]);
+  eq(await kLots(), "2099-01-01=10!recalled,2099-06-01=1", "lots");
+});
+await rejects("an online sale that needs the blocked batch is refused", () => sellR(R2, "bk-sale-0002", [{ item_id: kItem, qty: 3 }]));
+await ok("the refusal says how many can be sold", async () => {
+  const e = await sellR(R2, "bk-sale-0003", [{ item_id: kItem, qty: 3 }]).catch((x) => x);
+  eq(/blocked stock: BK-1 has 1 that can be sold/.test(e.message), true, e.message);
+});
+await rejects("a sale of that batch by date is refused too", () => sellR(R2, "bk-sale-0004", [{ item_id: kItem, qty: 1, expiry: "2099-01-01" }]));
+await ok("shipping out takes the good stock first", async () => eq((await kAdjust(R1, -1, "bk-out-0001", { note: "ship" })).q, 10, "qty"));
+await rejects("shipping out the blocked batch is refused", () => kAdjust(R1, -1, "bk-out-0002", { note: "ship" }));
+await rejects("'sell expired stock' does not unlock a blocked batch", async () => {
+  await db.query("update settings set sell_expired = true where shop_id = $1", [shopR]);
+  try {
+    await sellR(R2, "bk-sale-0005", [{ item_id: kItem, qty: 1 }]);
+  } finally {
+    await db.query("update settings set sell_expired = false where shop_id = $1", [shopR]);
+  }
+});
+await ok("a sale made offline goes through, flagged 'blocked'", async () => {
+  const id = (await sellR(R2, "bk-sale-0006", [{ item_id: kItem, qty: 2 }], true)).id;
+  eq(await kLots(), "2099-01-01=8!recalled", "lots");
+  eq((await one(R1, "select flags from sales where id = $1", [id])).flags.includes("blocked"), true, "flag");
+});
+await ok("a count correction may reach the blocked batch", async () => {
+  await kAdjust(R1, -1, "bk-cnt-0001", { note: "count", reason: "count" });
+  eq(await kLots(), "2099-01-01=7!recalled", "lots");
+});
+await ok("unblocked, it sells again", async () => {
+  await unblock(R1, "2099-01-01", null);
+  await sellR(R2, "bk-sale-0007", [{ item_id: kItem, qty: 1 }]);
+  eq(await kLots(), "2099-01-01=6", "lots");
+});
+await ok("a dated blocked batch is written off with 025's write-off", async () => {
+  await block(R1, "2099-01-01", null, "damaged");
+  await as(R1, "select write_off_expiry($1, '2099-01-01'::date, 6::numeric, 'written off', 'bk-wo-0001', null::timestamptz, 'damaged'::text)", [kItem]);
+  eq(await kLots(), null, "no lots");
+  eq(await stockOf(kItem), 0, "qty");
+});
+await ok("a no-date batch: blocked by id, then written off by id", async () => {
+  await kAdjust(R1, 4, "bk-in-0003");
+  const lot = (await db.query("insert into lots (shop_id, item_id, expiry, qty, batch) values ($1, $2, null, 4, 'L77') returning id", [shopR, kItem])).rows[0].id;
+  await block(R1, null, lot, "hold");
+  eq(await kLots(), "L77=4!hold", "blocked");
+  const e = await sellR(R2, "bk-sale-0008", [{ item_id: kItem, qty: 1 }]).catch((x) => x);
+  eq(/blocked stock/.test(e?.message), true, "the till refuses it");
+  await as(R1, "select write_off_batch($1::uuid, 3::numeric, 'written off', 'bk-wo-0002', null::timestamptz, 'returned'::text)", [lot]);
+  await as(R1, "select write_off_batch($1::uuid, 3::numeric, 'written off', 'bk-wo-0002', null::timestamptz, 'returned'::text)", [lot]); // sent again
+  eq(await kLots(), "L77=1!hold", "one left");
+  eq(await stockOf(kItem), 1, "qty");
+  const m = await one(R1, "select batch, reason_code from movements where item_id = $1 order by created_at desc limit 1", [kItem]);
+  eq(`${m.batch}/${m.reason_code}`, "L77/returned", "movement");
+});
+await rejects("a cashier cannot write off a batch without a reason", async () => {
+  const lot = (await one(R1, "select id from lots where item_id = $1", [kItem])).id;
+  await as(R2, "select write_off_batch($1::uuid, 1::numeric, 'written off', 'bk-wo-0003', null::timestamptz, null::text)", [lot]);
+});
+await ok("what the app queues for blocks and batch write-offs (remote.js SEND) names exactly the functions' arguments", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/data/remote.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const send = src.slice(src.indexOf("const SEND = {"), src.indexOf("\n};", src.indexOf("const SEND = {")));
+  for (const [op, fn] of [["block", "block_lot"], ["unblock", "unblock_lot"], ["writeoffBatch", "write_off_batch"]]) {
+    const m = new RegExp(String.raw`\n  ${op}: \(r, a\) =>\s*rpc\("${fn}", \{([\s\S]*?)\}\)`).exec(send);
+    if (!m) throw new Error(`SEND.${op} not found`);
+    const keys = [...m[1].matchAll(/(p_\w+):/g)].map((x) => x[1]);
+    if (m[1].includes("...reasonParams(a)")) keys.push("p_reason", "p_reason_text");
+    const args = (await one(R1, "select proargnames from pg_proc where proname = $1 and has_function_privilege('authenticated', oid, 'execute')", [fn])).proargnames;
+    eq(keys.sort().join(","), [...args].sort().join(","), fn);
+  }
+});
+await ok("devices download the block with the batch", async () => {
+  const c = (await one(R1, "select sync_changes($1, now() - interval '1 hour') c", [shopR])).c;
+  const l = c.lots.find((x) => x.item_id == kItem);
+  eq(`${l.block_reason}/${!!l.blocked_at}`, "hold/true", "lot");
+});
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

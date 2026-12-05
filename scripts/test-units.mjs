@@ -1594,6 +1594,66 @@ await ok("moves between places merge into the copy, last 30 days only (sync_chan
   eq(out.transfers.map((x) => x.id).join(","), "t1", "new kept, old dropped");
 });
 
+// ---------- blocked batches (= 034) ----------
+const blockDb = () => {
+  const shopId = "s";
+  return {
+    ctx: { shopId, at: "2026-12-05T10:00:00Z" },
+    d: {
+      items: [{ id: "m", shop_id: shopId, sku: "MILK", name: "Milk", qty: 19, price: 10, min_qty: 0 }],
+      packs: [],
+      lots: [
+        { id: "a", shop_id: shopId, item_id: "m", expiry: "2099-01-01", qty: 10, batch: "L100" },
+        { id: "b", shop_id: shopId, item_id: "m", expiry: "2099-06-01", qty: 5, batch: "L200" },
+      ],
+      ulots: [{ id: "u", shop_id: shopId, item_id: "m", expiry: null, qty: 4, batch: "L77", created_at: "2026-12-01T00:00:00Z" }],
+      movements: [],
+      sales: [],
+      sale_lines: [],
+      orders: [],
+      customers: [],
+      settings: { [shopId]: { sell_expired: true } },
+    },
+  };
+};
+const errKey = (fn) => {
+  try {
+    fn();
+  } catch (e) {
+    return e.code;
+  }
+  return "no error";
+};
+await ok("a blocked batch is skipped by a sale and refused when needed (= 034's stock_move)", async () => {
+  const { d, ctx } = blockDb();
+  eq(errKey(() => AP.blockLot(d, ctx, { item_id: "m", expiry: "2099-01-01", reason: "lunch" })), "err.needReason", "unknown reason");
+  eq(errKey(() => AP.blockLot(d, ctx, { item_id: "m", expiry: "2099-01-01", reason: "other", note: " " })), "err.needReason", "other needs a note");
+  AP.blockLot(d, ctx, { item_id: "m", expiry: "2099-01-01", reason: "recalled" });
+  eq(AP.blockedQty(d, "m"), 10, "blocked units");
+  AP.sale(d, ctx, { id: "x1", client_id: "x1", lines: [{ item_id: "m", qty: 6 }], paid: 1e9 });
+  eq(d.lots.map((l) => `${l.batch}=${l.qty}`).join(",") + "," + d.ulots.map((l) => `${l.batch}=${l.qty}`).join(","), "L100=10,L77=3", "good batches first, L200 emptied");
+  eq(errKey(() => AP.sale(d, ctx, { id: "x2", client_id: "x2", lines: [{ item_id: "m", qty: 4 }], paid: 1e9 })), "err.blocked", "online, even with sell expired on");
+  eq(errKey(() => AP.sale(d, ctx, { id: "x3", client_id: "x3", lines: [{ item_id: "m", qty: 1, expiry: "2099-01-01" }], paid: 1e9 })), "err.blocked", "the blocked batch by date");
+  eq(errKey(() => AP.stockMove(d, ctx, "m", -4, "ship")), "err.blocked", "shipping out");
+  const s = AP.sale(d, { ...ctx, short: true }, { id: "x4", client_id: "x4", lines: [{ item_id: "m", qty: 5 }], paid: 1e9 });
+  eq(s.flags.includes("blocked"), true, "offline sale flagged");
+  eq(d.lots.find((l) => l.id == "a").qty, 8, "taken from the blocked batch");
+  AP.stockMove(d, { ...ctx, reason: "count" }, "m", -1, "count");
+  eq(d.lots.find((l) => l.id == "a").qty, 7, "a count may reach it");
+  AP.unblockLot(d, ctx, { item_id: "m", expiry: "2099-01-01" });
+  AP.sale(d, ctx, { id: "x5", client_id: "x5", lines: [{ item_id: "m", qty: 1 }], paid: 1e9 });
+  eq(d.lots.find((l) => l.id == "a").qty, 6, "sells again");
+});
+await ok("a no-date batch: blocked by id, written off by id (= write_off_batch)", async () => {
+  const { d, ctx } = blockDb();
+  AP.blockLot(d, ctx, { item_id: "m", lot_id: "u", reason: "hold" });
+  eq(d.ulots[0].block_reason, "hold", "blocked");
+  AP.writeOffBatch(d, { ...ctx, reason: "returned" }, { lot_id: "u", qty: 3 });
+  eq(`${d.ulots[0].qty}/${d.items[0].qty}`, "1/16", "left");
+  const m = d.movements.at(-1);
+  eq(`${m.batch}/${m.reason_code}/${m.qty}`, "L77/returned/3", "movement");
+});
+
 // ---- barcode labels ----
 const BC = await import("../src/lib/barcode.js");
 const LB = await import("../src/lib/labels.js");
