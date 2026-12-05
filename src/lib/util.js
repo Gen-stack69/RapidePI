@@ -60,6 +60,8 @@ export function form(title, fields, okLabel = t("btn.save"), note = "", check = 
       )}</button><button type="button" class="g" data-ph="file">🖼 ${E(t("f.photoPick"))}</button><button type="button" class="g" data-ph="clear"${
         f.value ? "" : " hidden"
       }>✕ ${E(t("f.photoRemove"))}</button></span><input type="file" accept="image/*" capture="environment" hidden data-ph-in="cam"><input type="file" accept="image/*" hidden data-ph-in="file"></span>`;
+    // A tick box hands back "1" when ticked; nothing when not.
+    if (f.type == "checkbox") return `<input type="checkbox" name="${E(f.k)}" value="1"${f.value ? " checked" : ""}>`;
     if (f.type == "select")
       return `<select name="${E(f.k)}">${f.options
         .map(([v, l]) => `<option value="${E(v)}"${v == f.value ? " selected" : ""}>${E(l)}</option>`)
@@ -79,7 +81,9 @@ export function form(title, fields, okLabel = t("btn.save"), note = "", check = 
     .map(
       (f) =>
         // A photo field is a div: inside a label, a tap anywhere on it would open the camera.
-        `<${f.type == "photo" ? 'div class="lbl"' : "label"} data-field="${E(f.k)}"${f.showIf ? ` data-show-if="${E(f.showIf.join("="))}"` : ""}>${E(f.label)}${
+        f.type == "checkbox"
+          ? `<label class="chk" data-field="${E(f.k)}">${input(f)} ${E(f.label)}</label>`
+          : `<${f.type == "photo" ? 'div class="lbl"' : "label"} data-field="${E(f.k)}"${f.showIf ? ` data-show-if="${E(f.showIf.join("="))}"` : ""}>${E(f.label)}${
           f.tools
             ? `<span class="tools">${input(f)}${f.tools
                 .map((b) => `<button type="button" class="g" data-act="${E(b.act)}" data-for="${E(f.k)}">${E(b.label)}</button>`)

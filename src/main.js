@@ -10,7 +10,9 @@ import "@fontsource/noto-sans-lao/lao-700.css";
 import { $, E, toast, form, pickPhoto, checkExpiry, slashDate, dateText, fmt, num, dt, batchField, reasonFields, reasonOf, download } from "./lib/util.js";
 import { t, tn, errText, setLang, other, applyStatic, fDateTime, fTime } from "./i18n/index.js";
 import { readTable, guessKind, guessColumns, build, KINDS } from "./lib/importer.js";
-import { exportSet, exportZip, exportOrder } from "./lib/export.js";
+import { exportSet, exportZip, exportOrder, printHtml } from "./lib/export.js";
+import { labelSheet, copies, LAYOUTS, MAX_LABELS } from "./lib/labels.js";
+import { bars } from "./lib/barcode.js";
 import { toCome } from "./lib/report.js";
 import { toCsv } from "./lib/csv.js";
 import { setPaper } from "./lib/receipt.js";
@@ -27,7 +29,7 @@ import { showAuth, showCreateShop, showNewPassword, showCashierSite } from "./au
 import { pendingJoin, clearJoin, inviteLink } from "./lib/invite.js";
 import * as scanner from "./scanner.js";
 import dash, { ui as dashUi } from "./views/dash.js";
-import inv, { ui as invUi, rows as invRows } from "./views/inv.js";
+import inv, { ui as invUi, rows as invRows, shown as invShown } from "./views/inv.js";
 import { ui as expUi, lists as expLists } from "./views/exp.js";
 import ord, { ordUi } from "./views/ord.js";
 import scan, { countPanel } from "./views/scan.js";
@@ -320,6 +322,37 @@ addEventListener("click", (e) => {
 });
 
 // ---------- actions ----------
+
+// ---- barcode labels ----
+// The paper last used: shops keep one kind of sticker paper or printer.
+const LAYOUT_KEY = "rapidewms.labelLayout";
+/** Ask for the paper (and the other fields), then print the stickers that
+ *  build(form values) gives. Too many or none: said in the form. */
+async function labelForm(title, fields, build) {
+  const last = localStorage[LAYOUT_KEY],
+    f = await form(
+      title,
+      [
+        ...fields,
+        { k: "layout", label: t("lbl.layout"), type: "select", value: LAYOUTS.includes(last) ? last : "a4", options: LAYOUTS.map((k) => [k, t("lbl." + k)]) },
+        { k: "skip", label: t("lbl.skip"), type: "number", value: 0, showIf: ["layout", "a4"] },
+      ],
+      t("lbl.print"),
+      E(t("lbl.note")),
+      (f) => {
+        const n = build(f).length;
+        return !n ? t("lbl.none") : n > MAX_LABELS ? t("lbl.tooMany", { n: num(n), max: num(MAX_LABELS) }) : "";
+      },
+    );
+  if (!f) return;
+  localStorage[LAYOUT_KEY] = f.layout;
+  const L = build(f),
+    noBars = L.filter((l) => !bars(l.code)).length;
+  await printHtml(labelSheet(L, f.layout, f.layout == "a4" ? +f.skip : 0));
+  if (noBars) toast(tn("lbl.noBars", noBars), true);
+}
+// A product's sticker: its own barcode if it has one, else its SKU.
+const itemLabel = (i, price) => ({ big: i.name, sub: i.sku, price: price && +i.price > 0 ? fmt(i.price) : "", code: i.barcode || i.sku });
 
 const needWrite = () => {
   if (canWrite()) return true;
@@ -1476,6 +1509,58 @@ const A = {
     await store.retireLocation(l.id);
     if (scanner.scanUi.place == l.id) scanner.scanUi.place = "";
     toast(t("msg.placeRetired", { code: l.code }));
+  },
+  // Shelf stickers: every place, or one site and the spots in it.
+  locLabels() {
+    const byCode = (a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }),
+      live = state.locations.filter((l) => !l.retired_at),
+      sites = live.filter((l) => l.kind == "site").sort(byCode),
+      // Each site, then the spots in it.
+      ordered = sites.flatMap((x) => [x, ...live.filter((b) => b.parent_id == x.id).sort(byCode)]),
+      siteOf = (l) => live.find((x) => x.id == l.parent_id);
+    return labelForm(
+      t("lbl.titlePlaces"),
+      [{ k: "site", label: t("lbl.which"), type: "select", value: "", options: [["", t("lbl.allPlaces")], ...sites.map((x) => [x.id, x.code + (x.name ? " · " + x.name : "")])] }],
+      (f) =>
+        ordered
+          .filter((l) => !f.site || l.id == f.site || l.parent_id == f.site)
+          .map((l) => ({ big: l.code, sub: [l.name, siteOf(l)?.code].filter(Boolean).join(" · "), code: l.code, place: true })),
+    );
+  },
+  // Stickers for the products on screen (the search and filter as they are).
+  invLabels() {
+    const L = invShown(state);
+    return labelForm(
+      t("lbl.titleItems", { n: num(L.length) }),
+      [
+        { k: "n", label: t("lbl.copies"), type: "select", value: "1", options: [["1", t("lbl.oneEach")], ["stock", t("lbl.perUnit")]] },
+        { k: "price", label: t("lbl.price"), type: "checkbox" },
+      ],
+      (f) => copies(L.map((i) => [itemLabel(i, f.price), f.n == "stock" ? i.qty : 1])),
+    );
+  },
+  // Stickers for one product, or for one of its boxes that has a barcode.
+  itemLabels(el) {
+    const it = state.items.find((i) => i.id == el.dataset.id);
+    if (!it) return;
+    const boxes = state.packs.filter((p) => p.item_id == it.id && p.barcode);
+    return labelForm(
+      t("lbl.titleItem", { name: it.name }),
+      [
+        ...(boxes.length
+          ? [{ k: "what", label: t("lbl.what"), type: "select", value: "", options: [["", t("lbl.product")], ...boxes.map((p) => [p.id, t("lbl.box", { name: p.name, n: p.size == null ? "?" : num(p.size) })])] }]
+          : []),
+        { k: "n", label: t("lbl.copies"), type: "number", value: 1, required: true },
+        { k: "price", label: t("lbl.price"), type: "checkbox" },
+      ],
+      (f) => {
+        const p = boxes.find((x) => x.id == f.what),
+          l = p
+            ? { big: `${it.name} · ${p.name}`, sub: it.sku, price: f.price && +p.price > 0 ? fmt(p.price) : "", code: p.barcode }
+            : itemLabel(it, f.price);
+        return copies([[l, f.n]]);
+      },
+    );
   },
   async retireTill(el) {
     const code = el.dataset.code;

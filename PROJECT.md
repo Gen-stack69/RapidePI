@@ -302,7 +302,7 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 | 2 | Stock changes in the database, realtime, offline write queue, Lao/English translation | — |
 | 3 | Installable PWA, bundled libraries, Lao font in PDFs, staff invites, Excel/CSV import with column mapping | Set up 5 pilot shops in person (free) |
 | 4 | Fix pilot bugs; trial/paid status + admin "mark paid"; Lao landing page; Sentry error tracking | Collect feedback daily |
-| 5 | Barcode label printing, stock-count mode (done), daily summary, terms/privacy, backups | — |
+| 5 | Barcode label printing (done), stock-count mode (done), daily summary, terms/privacy, backups | — |
 | 6 | — | Convert pilots (founding discount), Facebook demo videos + ads, referrals, 5 shop visits/day |
 | 7 | Fix top support issues | Close trials, collect payments, review results |
 
@@ -345,7 +345,7 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 - Showing **who** made each stock change: `movements.created_by` is recorded but never displayed.
 - Sample export files from SabaiPOS and 4B, to add their column names to the importer (today they are matched by hand).
 - Reports and exports cover the last 30 days of sales only; older (and imported) sales are kept on the server but not shown.
-- Barcode labels and daily summary.
+- Daily summary.
 - Terms of service and privacy page.
 - The benchmark and proof pages.
 
@@ -353,13 +353,14 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 
 ## 10. Next steps
 
-The live database is at **032** (run and checked 4 Dec 2026). **033 (moving between places, orders through a place) is written on branch `places-2`**, not yet run on live; the next new migration after it is **034**.
+The live database is at **033** (run and checked 4 Dec 2026); the next new migration is **034**.
 
 **Build order (inventory first, decided 4 Dec 2026):**
 1. ~~**Show who made each stock change**~~: done 4 Dec (PR #65).
-2. **Locations**, in three updates: (1) places, and receiving / shipping into and out of them (`032`, live 4 Dec); (2) moving stock between places without changing totals, orders received into a place, counting by place (`033`, built); (3) stock-by-place reports and the place in Movements (built with 2). The plan is in `tasks/todo.md`. Which batch sits in which place waits for step 3. Very busy warehouses (thousands of changes a day) will also need phones to keep less history than the 10,000-movement copy.
+2. **Locations**, in three updates: (1) places, and receiving / shipping into and out of them (`032`, live 4 Dec); (2) moving stock between places without changing totals, orders received into a place, counting by place (`033`, live 4 Dec); (3) stock-by-place reports and the place in Movements (with 2). All three are done. The plan is in `tasks/todo.md`. Which batch sits in which place waits for step 3. Very busy warehouses (thousands of changes a day) will also need phones to keep less history than the 10,000-movement copy.
 3. **Only once a real warehouse or distributor uses the app and asks:** holding stock for outbound orders, then picking and sending out with the soonest-expiring batch first. Build these from how that customer actually works.
-4. Later: barcode and shelf labels, importing sales from other tills, long-range reports.
+4. ~~**Barcode and shelf labels**~~: done 5 Dec. Shop & backup → Places and Inventory print stickers (`src/lib/barcode.js` draws EAN-13 / Code 128, `src/lib/labels.js` lays out an A4 sheet of 24 at 70 × 37 mm or one per page on a 50 × 30 / 40 × 30 mm label printer). No database step.
+5. Later: importing sales from other tills, long-range reports.
 
 **Housekeeping:**
 - **Close 027's old `adjust_stock` (13 arguments) and `receive_pack` (10 arguments)** to the app, once every device shows the Supplier box on the Scan page. Revoke, don't drop: 031 calls them. This becomes `034`, since places took `032` and `033`. Ask the owner first, and check the live level read-only.

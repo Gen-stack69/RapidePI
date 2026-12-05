@@ -347,14 +347,17 @@ export const reportHtml = (R) => {
 /** Print a set on paper (the print dialog can also save it as a PDF). */
 export const printSet = (s, k) => printReport(report(s, k));
 
-async function printReport(R) {
+const printReport = (R) => printHtml(reportHtml(R));
+
+/** Print a page of HTML on its own (a report, barcode stickers). */
+export async function printHtml(html) {
   // The print font loads only when first used: wait for it, or the first
   // printout comes out in the fallback font.
   await Promise.all([
     document.fonts.load('10px "RAPIDE POS-IMS PDF"'),
     document.fonts.load('bold 10px "RAPIDE POS-IMS PDF"'),
   ]).catch(() => {});
-  $("#print").innerHTML = reportHtml(R);
+  $("#print").innerHTML = html;
   document.body.classList.add("printing");
   const done = () => {
     document.body.classList.remove("printing");

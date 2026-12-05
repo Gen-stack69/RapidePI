@@ -1594,5 +1594,66 @@ await ok("moves between places merge into the copy, last 30 days only (sync_chan
   eq(out.transfers.map((x) => x.id).join(","), "t1", "new kept, old dropped");
 });
 
+// ---- barcode labels ----
+const BC = await import("../src/lib/barcode.js");
+const LB = await import("../src/lib/labels.js");
+const sym = (b, i) => b.slice(10 + 11 * i, 21 + 11 * i); // the i-th Code 128 symbol after the quiet zone
+await ok("Code 128: check digit and length (COKE-330 in set B, 12345678 in set C)", () => {
+  const b = BC.code128("COKE-330");
+  eq(b.length, 10 + 11 * 10 + 13 + 10, "length");
+  eq(sym(b, 0), "11010010000", "start B");
+  eq(sym(b, 9), "11101101110", "check digit 23");
+  eq(b.slice(-23, -10), "1100011101011", "stop");
+  const c = BC.code128("12345678");
+  eq(c.length, 99, "set C is shorter");
+  eq(sym(c, 0), "11010011100", "start C");
+  eq(sym(c, 5), "10001110110", "check digit 47");
+  eq(BC.code128("ເຂົ້າ"), null, "Lao text can't be a barcode");
+  eq(BC.code128(""), null, "empty");
+});
+await ok("EAN-13: a product's own barcode; a wrong check digit falls back to Code 128", () => {
+  eq(BC.isEan13("4006381333931"), true, "valid");
+  eq(BC.isEan13("4006381333932"), false, "wrong check digit");
+  const b = BC.bars("4006381333931");
+  eq(b.length, 115, "95 modules + quiet zones");
+  eq(b.slice(10, 13) + b.slice(55, 60) + b.slice(102, 105), "10101010101", "guard bars");
+  // start B, "4", to C, 6 pairs, check, stop
+  eq(BC.bars("4006381333932").length, 10 + 11 * 10 + 13 + 10, "Code 128: first digit alone, then pairs");
+});
+await ok("every barcode reads back with zxing (the reader the camera uses)", async () => {
+  const { readBarcodes, prepareZXingModule } = await import("zxing-wasm/reader");
+  const w = fs.readFileSync(new URL("../node_modules/zxing-wasm/dist/reader/zxing_reader.wasm", import.meta.url));
+  prepareZXingModule({ overrides: { wasmBinary: w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength) }, fireImmediately: true });
+  const codes = ["A-01-03", "COKE-330", "12345678", "rice-01", "W2", "abc DEF/9", "12345", "AB1234567CD", "1234567AB", "8859137700016", "7"];
+  for (let f = 0; f < 10; f++) {
+    const b = f + "85195913201";
+    codes.push(b + ((10 - ([...b].reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0) % 10)) % 10));
+  }
+  for (const code of codes) {
+    const b = BC.bars(code),
+      px = 3,
+      width = b.length * px,
+      height = 40,
+      data = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      const v = b[Math.floor((i % width) / px)] == "1" ? 0 : 255;
+      data.set([v, v, v, 255], i * 4);
+    }
+    const [r] = await readBarcodes({ data, width, height, colorSpace: "srgb" }, { formats: ["Code128", "EAN13"] });
+    eq(r?.text, code, "read back " + code);
+  }
+});
+await ok("sticker sheet: 24 per A4 page, used stickers skipped; one per page on a label printer", () => {
+  const L = LB.copies([[{ big: "A", code: "A-01" }, 25], [{ big: "B", code: "B" }, 2.7], [{ big: "C", code: "C" }, -3]]);
+  eq(L.length, 27, "copies: whole units, none below 0");
+  const a4 = LB.labelSheet(L, "a4", 5);
+  eq(a4.match(/class="lpage"/g).length, 2, "32 cells = 2 sheets");
+  eq(a4.match(/class="lab"/g).length, 32, "5 blank + 27 stickers");
+  eq(a4.match(/<svg/g).length, 27, "a barcode on each sticker");
+  const one = LB.labelSheet(L.slice(0, 3), "l5030");
+  eq(one.includes("lab-5030") && !one.includes("lpage"), true, "label printer layout");
+  eq(LB.labelSheet([{ big: "ຂ້າວ", code: "ຂ້າວ" }], "l4030").includes("<svg"), false, "no barcode for Lao code");
+});
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
 process.exit(fails ? 1 : 0);

@@ -49,11 +49,10 @@ function placesOf(s) {
   return by;
 }
 
-export function rows(s) {
+/** The products shown now: the search, filter and order on screen. */
+export function shown(s, bats = batchesOf(s), where = placesOf(s)) {
   const q = ui.q.toLowerCase(),
     next = firstExpiry(s),
-    bats = batchesOf(s),
-    where = placesOf(s),
     pass = (i) => {
       const e = next.get(i.id);
       switch (ui.f) {
@@ -79,6 +78,13 @@ export function rows(s) {
           .includes(q),
     );
   sortBy(L, next);
+  return L;
+}
+
+export function rows(s) {
+  const bats = batchesOf(s),
+    where = placesOf(s),
+    L = shown(s, bats, where);
   if (!L.length)
     return `<tr><td colspan="9" class="mut">${t(s.items.length ? "inv.noMatch" : "inv.none")}</td></tr>`;
   const l = COLS.map((k) => E(t(k))),
@@ -174,7 +180,9 @@ export function rows(s) {
       isOwner()
         ? ` <button class="g" data-act="delItem" data-id="${id}" title="${E(t("tip.delete"))}">🗑</button>`
         : ""
-    } <button class="g" data-act="addPack" data-id="${id}" title="${E(t("tip.addPack"))}">📦</button>`}</td></tr>${detail}`;
+    } <button class="g" data-act="addPack" data-id="${id}" title="${E(t("tip.addPack"))}">📦</button> <button class="g" data-act="itemLabels" data-id="${id}" title="${E(
+      t("tip.labels"),
+    )}">🏷️</button>`}</td></tr>${detail}`;
   }).join("");
 }
 
@@ -214,7 +222,7 @@ export default function inv(s) {
     (f) => `<option value="${f}"${f == ui.f ? " selected" : ""}>${t("inv.f." + f)}</option>`,
   ).join("")}</select><select data-input="invSort" aria-label="${E(t("inv.sortBy"))}">${SORTS.map(
     (k) => `<option value="${k}"${k == ui.s ? " selected" : ""}>${t("inv.s." + k)}</option>`,
-  ).join("")}</select></div></div><div class="card ts"><table class="rt"><thead><tr>${COLS.map(
+  ).join("")}</select>${cashierUi() ? "" : `<button class="g" data-act="invLabels">🏷️ ${t("lbl.print")}</button>`}</div></div><div class="card ts"><table class="rt"><thead><tr>${COLS.map(
     (k) => `<th>${t(k)}</th>`,
   ).join("")}<th></th></tr></thead><tbody id="tb">${rows(s)}</tbody></table></div>`;
 }
