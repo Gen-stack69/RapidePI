@@ -38,15 +38,16 @@ import * as count from "./lib/count.js";
 import rep, { conv, refreshRates } from "./views/rep.js";
 import auto from "./views/auto.js";
 import sys from "./views/sys.js";
+import settings from "./views/settings.js";
 import pos, * as till from "./views/pos.js";
 import exp from "./views/exp.js";
 import admin, { load as loadAdmin, toggleHistory } from "./views/admin.js";
 import { planName } from "./views/sys.js";
 import { tillQr, qrSvg } from "./lib/payqr.js";
-import { status, SOON_DAYS, setSoonDays, daysLeft, lookupCode } from "./lib/expiry.js";
+import { status, setSoonDays, daysLeft, lookupCode } from "./lib/expiry.js";
 import { CUR, SIGN, kipPer, rateInfo } from "./lib/rates.js";
 import { registerSW } from "virtual:pwa-register";
-import { showTheme, switchTheme } from "./lib/theme.js";
+import { showTheme, switchTheme, setTheme } from "./lib/theme.js";
 
 // Registers the service worker that lets the app open with no internet. A
 // new version is looked for every 30 minutes and whenever the app comes back
@@ -76,7 +77,7 @@ function reloadForUpdate() {
 }
 addEventListener("vite:preloadError", (ev) => reloadForUpdate() && ev.preventDefault());
 
-const VIEWS = { dash, pos, inv, exp, ord, scan, rep, auto, sys, admin };
+const VIEWS = { dash, pos, inv, exp, ord, scan, rep, auto, settings, sys, admin };
 // [view key, icon]; the label and subtitle come from nav.<key> / nav.<key>.sub
 const N = [
   ["dash", "◔"],
@@ -86,7 +87,8 @@ const N = [
   ["ord", "⛟"],
   ["scan", "▥"],
   ["rep", "▤"],
-  ["auto", "⚙"],
+  ["auto", "↻"],
+  ["settings", "⚙"],
   ["sys", "☰"],
   ["admin", "✓"], // Rapide admins only
 ];
@@ -1296,7 +1298,7 @@ const A = {
   posClear: () => till.clear(),
   posMethod: (el) => till.setMethod(el.dataset.m),
   posQrBig: () => till.showQr(),
-  // ---- bank QR (owner, in Shop & backup) ----
+  // ---- bank QR (owner, on Settings) ----
   // A photo or screenshot of the shop's QR sticker. On a phone this opens the
   // camera; on a PC, the file picker (a screenshot from the bank app works).
   async payQrSet(el) {
@@ -1689,7 +1691,19 @@ const A = {
   // but nobody should leave a till believing it is already on the server.
   signOut: () => (!state.pending || confirm(tn("sync.askSignOut", state.pending))) && store.signOut(),
   lang: () => switchLang(other()),
-  theme: () => switchTheme(),
+  theme: () => {
+    switchTheme();
+    if (view == "settings") render(true); // its Light / Dark buttons
+  },
+  // Settings → This device: light / dark, and the receipt paper
+  themeSet: (el) => {
+    setTheme(el.dataset.v);
+    render(true);
+  },
+  paperSet: (el) => {
+    setPaper(el.dataset.p);
+    render(true);
+  },
   install: () => installApp(),
   top: () => scrollTo({ top: 0, behavior: "smooth" }),
   more: () => document.body.classList.toggle("more"),
@@ -1779,8 +1793,18 @@ const INPUT = {
   async setting(el) {
     const k = el.dataset.key;
     const v = el.type == "checkbox" ? el.checked : el.dataset.num ? +el.value : el.value;
-    if (k == "vat_rate" && !(v >= 0 && v <= 100)) return toast(t("err.vatRate"), true);
-    await store.setSetting(k, v);
+    // an empty box is not 0% VAT: it was cleared to type a new rate
+    if (k == "vat_rate" && (!el.value.trim() || !(v >= 0 && v <= 100))) {
+      el.value = state.settings.vat_rate ?? 10; // back to the rate that is kept
+      return toast(t("err.vatRate"), true);
+    }
+    try {
+      await store.setSetting(k, v);
+    } catch (e) {
+      // not saved (no internet, say): show what is really kept, not the box as clicked
+      render(true);
+      throw e;
+    }
     toast(t("msg.saved"));
   },
   async importFile(el) {

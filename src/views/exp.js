@@ -154,15 +154,6 @@ export default function exp(s) {
     undatedNc = noDate.filter((i) => i.kind != "consumable"),
     // just-arrived batches still without a batch number: what to fill in next
     noBatch = recent(lots, lastReceived(s)).filter((l) => !l.batch).length;
-  const warn = `<div class="card"><div class="row"><b style="flex:1 1 200px">${t("exp.warnMe")}</b><select data-input="setting" data-key="expiry_days" data-num="1"${
-    isOwner() ? "" : " disabled"
-  }>${[7, 30, 60]
-    .map((n) => `<option value="${n}"${n == SOON_DAYS ? " selected" : ""}>${t("exp.before." + n)}</option>`)
-    .join("")}</select>${
-    "Notification" in window && Notification.permission != "granted"
-      ? `<button class="g" data-act="allowNotes">${t("exp.allowNotes")}</button>`
-      : ""
-  }</div></div>`;
   const find = `<div class="card"><div class="row"><input id="expq" type="search" placeholder="${E(t("exp.search"))}" value="${E(
     ui.q,
   )}" data-input="expSearch" autocomplete="off"><select data-input="expView" aria-label="${E(t("exp.view.label"))}">${[
@@ -173,7 +164,7 @@ export default function exp(s) {
   ]
     .map(([v, label]) => `<option value="${v}"${v == ui.view ? " selected" : ""}>${E(label)}</option>`)
     .join("")}</select>${canWrite() && !cashierUi() ? `<button class="g" data-act="blockFind">${t("blk.find")}</button>` : ""}</div></div>`;
-  return `${warn}<div class="stats">${[
+  return `<div class="stats">${[
     ["exp.expired", expired, "bad"],
     ["exp.soon", soon, "warn"],
     ["exp.dated", lots, "in"],
