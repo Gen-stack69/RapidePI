@@ -43,6 +43,10 @@ const SIGN = {
 
 const col = (k, type = "s") => ({ h: t("rp.c." + k), type });
 
+// A movement's note in words ("scan" → "Scanned"); a note typed by hand stays as it is.
+const NOTES = ["scan", "box", "box counted", "box count fixed", "order", "manual", "in", "out", "import", "initial", "edit", "count", "sale", "void", "return", "written off", "expired", "ship"];
+export const noteText = (n) => (NOTES.includes(String(n || "").toLowerCase()) ? t("mk.note." + String(n).toLowerCase().replace(/ /g, "_")) : n || "");
+
 // ---------- what kind of stock change a movement is ----------
 // The order the movement report shows them in.
 export const MOVE_KINDS = ["received", "approved", "returned", "voidBack", "sold", "shipped", "writtenOff", "counted", "other"];
@@ -67,7 +71,7 @@ export function kinds(s) {
       approvedIds.add(m.id);
     }
   }
-  const sale = new Map((s.sales || []).map((x) => [x.id, x])),
+  const sale = new Map((s.salesAll || s.sales || []).map((x) => [x.id, x])),
     returnOf = (m) => {
       if (m.type != "in" || m.note != "return") return null;
       const r = (s.returns || []).find(
@@ -365,8 +369,11 @@ const BUILD = {
             whoOf(s, x.voided_by),
           ]),
       );
-    // One line per product and batch a customer brought back (035).
-    const rets = (s.returns || []).filter((r) => sale.has(r.sale_id)),
+    // One line per product and batch a customer brought back (035): every
+    // refund given in these dates, also for a sale made before them, so the
+    // summary matches the money that left the drawer.
+    const anySale = new Map((s.salesAll || s.sales || []).map((x) => [x.id, x])),
+      rets = s.returns || [],
       retCols = [
         col("no", "c"),
         col("date", "c"),
@@ -385,7 +392,7 @@ const BUILD = {
           .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
           .map((r) => [
             dmyhm(r.created_at),
-            saleNo(sale.get(r.sale_id)),
+            anySale.has(r.sale_id) ? saleNo(anySale.get(r.sale_id)) : "",
             r.sku,
             r.name,
             +r.qty,
@@ -514,7 +521,7 @@ const BUILD = {
       sumRows = number([...per.values()].sort(byName).map((r) => [r.sku, r.name, unitOf(r.sku), r.in, r.out, r.in - r.out]));
     const tot = (rows, cols, n, one = same) => totalRow(n, t("rp.total"), Object.fromEntries(cols.map((i) => [i, one ? sum(rows, i) : null])));
     // What each column shows, by its key.
-    const sale = new Map((s.sales || []).map((x) => [x.id, x])),
+    const sale = new Map((s.salesAll || s.sales || []).map((x) => [x.id, x])),
       ret = kind.returnOf,
       F = {
         date: [col("date", "c"), (m) => dmyhm(m.created_at)],
@@ -535,7 +542,7 @@ const BUILD = {
         costOrig: [col("costOrig"), (m) => (m.cost_currency ? `${{ THB: "฿", USD: "$", CNY: "¥" }[m.cost_currency] || m.cost_currency}${+m.cost_orig} × ${+m.cost_rate}` : "")],
         receipt: [col("receipt", "c"), (m) => (m.sale_id && sale.get(m.sale_id) ? saleNo(sale.get(m.sale_id)) : ret(m)?.sale ? saleNo(ret(m).sale) : "")],
         reason: [col("reason"), (m) => reasonLabel(m.reason_code, m.reason_text)],
-        note: [col("note"), (m) => m.note || ""],
+        note: [col("note"), (m) => noteText(m.note)],
         user: [col("user"), (m) => whoOf(s, m.created_by)],
       };
     const LAYOUT = {

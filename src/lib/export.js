@@ -6,7 +6,7 @@ import { saleNo, unplaced } from "../data/apply.js";
 import { today as localToday } from "./expiry.js";
 import { report, orderReport, orderNo, linesOf, toCome, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf, placeCode, placeOrder, kinds, dmy } from "./report.js";
 import { xlsxBlob } from "./xlsxw.js";
-import { repRange, inRange, DATED } from "./range.js";
+import { repRange, inRange, DATED, ordered } from "./range.js";
 import regularUrl from "../assets/fonts/pdf-regular.ttf?url";
 import boldUrl from "../assets/fonts/pdf-bold.ttf?url";
 
@@ -52,6 +52,8 @@ export const sets = (s) => {
     next = new Map();
   for (const l of s.lots || []) if (!next.has(l.item_id)) next.set(l.item_id, l.expiry);
   const sale = new Map((s.sales || []).map((x) => [x.id, x])),
+    // every sale, for a movement's receipt (a sale before the dates picked)
+    anySale = new Map((s.salesAll || s.sales || []).map((x) => [x.id, x])),
     kind = kinds(s);
   return {
     Inventory: [
@@ -193,7 +195,7 @@ export const sets = (s) => {
         KIND_EN[kind.of(m)],
         m.expiry || "",
         m.batch || "",
-        m.sale_id && sale.has(m.sale_id) ? saleNo(sale.get(m.sale_id)) : kind.returnOf(m)?.sale ? saleNo(kind.returnOf(m).sale) : "",
+        m.sale_id && anySale.has(m.sale_id) ? saleNo(anySale.get(m.sale_id)) : kind.returnOf(m)?.sale ? saleNo(kind.returnOf(m).sale) : "",
       ]),
       // Each delivery checked (036): what arrived, how many were approved (Qty) and turned away.
       ...(s.waiting || [])
@@ -427,7 +429,7 @@ export async function printHtml(html) {
 
 export async function exportSet(s, k, f) {
   // Sales, movements and orders for the dates picked on the Export page.
-  const range = DATED.includes(k) ? repRange() : {},
+  const range = DATED.includes(k) ? ordered(repRange()) : {},
     when = rangeText(range);
   s = DATED.includes(k) ? inRange(s, range) : s;
   if (f == "csv") return download(new Blob(["﻿" + toCsv(sets(s)[k])], { type: "text/csv" }), fileName(s, k, "csv"));
@@ -472,6 +474,10 @@ export async function exportZip(s) {
         packs: s.packs,
         customers: s.customers,
         lots: s.lots,
+        // no-date batches (019), customer returns (035), deliveries waiting (036)
+        undated_lots: s.ulots,
+        returns: s.returns,
+        deliveries_waiting: s.waiting,
         orders: s.orders,
         order_lines: s.orderLines,
         movements: s.movements,

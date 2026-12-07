@@ -16,8 +16,13 @@ export function setRepRange(r) {
 }
 /** The sets the dates apply to; the others are as of now. */
 export const DATED = ["Sales", "Movements", "Orders"];
-/** The shop's history narrowed to the dates picked (a whole day each end). */
-export function inRange(s, { from = "", to = "" } = {}) {
+// From after To was meant the other way round (swapped when used, not while typing).
+export const ordered = ({ from = "", to = "" } = {}) => (from && to && from > to ? { from: to, to: from } : { from, to });
+/** The shop's history narrowed to the dates picked (a whole day each end).
+ * salesAll keeps every sale, so a refund or a movement in these dates still
+ * finds its receipt when the sale was made before them. */
+export function inRange(s, range = {}) {
+  const { from, to } = ordered(range);
   if (!from && !to) return s;
   const a = from ? new Date(from + "T00:00:00").getTime() : -Infinity,
     b = to ? new Date(to + "T00:00:00").getTime() + 864e5 : Infinity,
@@ -29,6 +34,7 @@ export function inRange(s, { from = "", to = "" } = {}) {
     kept = new Set(sales.map((x) => x.id));
   return {
     ...s,
+    salesAll: s.salesAll || s.sales || [],
     sales,
     saleLines: (s.saleLines || []).filter((l) => kept.has(l.sale_id)),
     returns: (s.returns || []).filter((r) => on(r.created_at)),

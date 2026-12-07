@@ -658,7 +658,9 @@ export async function returnSale(id, { lines, method, reason }) {
     copy = structuredClone({ items: state.items, lots: state.lots, ulots: state.ulots, movements: state.movements, sales: state.sales, sale_lines: state.saleLines, returns: state.returns, orders: [], order_lines: [], settings: {} }),
     refund = apply.returnSale(copy, { shopId: state.shop.id, reason: r.code, reasonText: r.text }, a);
   await queued("return", a);
-  return refund;
+  // Sent: the server's own figure (it rounds exactly); offline: this device's.
+  const rows = state.returns.filter((x) => x.client_id == a.client_id);
+  return rows.length ? rows.reduce((n, x) => n + +x.refund, 0) : refund;
 }
 
 // The server call for one queued record.

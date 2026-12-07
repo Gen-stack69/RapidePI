@@ -420,7 +420,8 @@ export async function returnIt(cid) {
     ...reasonFields("return"),
   );
   let refund = 0,
-    units = 0;
+    units = 0,
+    lastWhy = "";
   const f = await form(
     t("ret.titleN", { n: saleNo(sale) }),
     fields,
@@ -438,6 +439,14 @@ export async function returnIt(cid) {
       return "";
     },
     (fm) => {
+      // Damaged or expired goods don't go back on sale: picking that reason
+      // unticks "Back on the shelf" (once, so a box ticked again stays ticked).
+      const why = fm.elements.reason.value;
+      if (why != lastWhy) {
+        const bad = (w) => w == "damaged" || w == "expired";
+        if (bad(why) != bad(lastWhy)) rows.forEach((x, i) => (fm.elements["k" + i].checked = !bad(why)));
+        lastWhy = why;
+      }
       const v = Object.fromEntries(new FormData(fm));
       const sum = rows.reduce((a, x, i) => a + (qtyOf(v, i) ? refundOf(x, qtyOf(v, i)) : 0), 0);
       return sum ? t("ret.refundLive", { total: fmt(sum) }) : "";
@@ -513,16 +522,25 @@ function salesHtml() {
     sum = (L) => L.reduce((a, x) => a + +x.total, 0),
     count = new Map();
   for (const l of state.saleLines) count.set(l.sale_id, (count.get(l.sale_id) || 0) + +l.qty);
-  // money given back per sale (035), and today's
-  const back = new Map();
-  for (const r of state.returns) back.set(r.sale_id, (back.get(r.sale_id) || 0) + +r.refund);
+  // money given back per sale (035), and today's; units sold and back, for ↩
+  const back = new Map(),
+    soldU = new Map(),
+    backU = new Map();
+  for (const l of state.saleLines) if (l.item_id) soldU.set(l.sale_id, (soldU.get(l.sale_id) || 0) + +l.qty);
+  for (const r of state.returns) {
+    back.set(r.sale_id, (back.get(r.sale_id) || 0) + +r.refund);
+    backU.set(r.sale_id, (backU.get(r.sale_id) || 0) + +r.qty);
+  }
+  // counted once here, not per receipt (a busy till redraws this after every sale)
+  const may = mayReturn(),
+    canBack = (x) => may && x.status != "void" && !returnLate(x) && (backU.get(x.id) || 0) < (soldU.get(x.id) || 0);
   const refunds = state.returns.filter((r) => isToday(r.created_at)).reduce((a, r) => a + +r.refund, 0);
   return `<h3>${t("pos.today")}<small>${tn("pos.todaySum", ok.length, {
     total: fmt(sum(ok)),
     cash: fmt(sum(ok.filter((x) => x.method == "cash"))),
     transfer: fmt(sum(ok.filter((x) => x.method != "cash"))),
   })}${refunds ? ` · ${t("ret.today", { total: fmt(refunds) })}` : ""}</small></h3>${
-    mayReturn() ? `<p class="row"><button class="g" data-act="posReturnFind">↩ ${t("ret.btn")}</button></p>` : ""
+    may ? `<p class="row"><button class="g" data-act="posReturnFind">↩ ${t("ret.btn")}</button></p>` : ""
   }${
     today.length
       ? `<table class="rt">${today
@@ -539,7 +557,7 @@ function salesHtml() {
               )}${back.get(x.id) ? ` <span class="tag warn">↩ −${fmt(back.get(x.id))}</span>` : ""}</td><td class="act"><button class="g" data-act="posReceipt" data-id="${E(x.client_id)}" title="${E(
                 t("pos.receipt"),
               )}">🧾</button>${
-                mayReturn() && !cantReturn(x)
+                canBack(x)
                   ? ` <button class="g" data-act="posReturn" data-id="${E(x.client_id)}" title="${E(t("ret.btn"))}">↩</button>`
                   : ""
               }${
