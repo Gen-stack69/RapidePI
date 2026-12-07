@@ -1416,6 +1416,9 @@ const A = {
     till.showReceipt(el.dataset.id);
   },
   posVoid: (el) => till.voidIt(el.dataset.id),
+  // customer returns (035): owners and managers
+  posReturnFind: () => till.returnFind(),
+  posReturn: (el) => till.returnIt(el.dataset.id),
   // The till reads one aimed code at a time, so a barcode in the background
   // is never rung up by mistake.
   posCam: () => (scanner.active() ? scanner.cam(false) : scanner.cam(true, till.addCode, { single: true })),

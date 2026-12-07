@@ -2176,5 +2176,109 @@ await ok("devices download the block with the batch", async () => {
   eq(`${l.block_reason}/${!!l.blocked_at}`, "hold/true", "lot");
 });
 
+// ---------- 035: customer returns ----------
+console.log("\nCustomer returns (035)");
+await applyMigration(db, "035_customer_returns.sql");
+const tItem = (await one(R1, "insert into items (shop_id, sku, name, price, kind) values ($1, 'RT-1', 'Juice', 10000, 'consumable') returning id", [shopR])).id;
+const tLots = async (id = tItem) =>
+  (await one(R1, "select string_agg(coalesce(expiry::text, '-') || ':' || coalesce(batch, '') || '=' || qty::numeric::text, ',' order by expiry nulls last, batch) s from lots where item_id = $1", [id])).s;
+await as(R1, "select adjust_stock($1, 3::numeric, 'scan', '2099-01-01'::date, 'rt-in-0001', null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text, null::uuid)", [tItem]);
+await as(R1, "select set_lot_batch($1, '2099-01-01'::date, 'A1')", [tItem]);
+await as(R1, "select adjust_stock($1, 10::numeric, 'scan', '2099-06-01'::date, 'rt-in-0002', null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text, null::uuid)", [tItem]);
+// 5 juices at 10,000 with 5,000 off the receipt: 45,000 paid, 9,000 each
+const sellT = (cid, lines, discount = 0, at = null, offline = false) =>
+  one(R2, "select create_sale($1, $2, $3::jsonb, $4::numeric, 'cash', 1e6::numeric, $5::timestamptz, $6, null, $7) id", [
+    shopR, cid, JSON.stringify(lines), discount, at, tillR, offline,
+  ]);
+await sellT("rt-sale-01", [{ item_id: tItem, qty: 5 }], 5000);
+const ret = (user, sale, cid, lines, { method = "cash", reason = "changed_mind", text = null, at = null } = {}) =>
+  one(user, "select return_sale($1, $2::text, $3::text, $4::jsonb, $5::text, $6::timestamptz, $7::text, $8::text) r", [
+    shopR, sale, cid, JSON.stringify(lines), method, at, reason, text,
+  ]);
+await rejects("a cashier cannot take a return", () => ret(R2, "rt-sale-01", "rt-ret-0001", [{ item_id: tItem, qty: 1, restock: true }]));
+await rejects("another shop cannot take a return", () => ret(B, "rt-sale-01", "rt-ret-0001", [{ item_id: tItem, qty: 1, restock: true }]));
+await rejects("anonymous cannot take a return", () => ret(null, "rt-sale-01", "rt-ret-0001", [{ item_id: tItem, qty: 1, restock: true }]));
+await rejects("a return needs a reason", () => ret(R1, "rt-sale-01", "rt-ret-0001", [{ item_id: tItem, qty: 1, restock: true }], { reason: null }));
+await rejects("a void reason is not a return reason", () => ret(R1, "rt-sale-01", "rt-ret-0001", [{ item_id: tItem, qty: 1, restock: true }], { reason: "duplicate" }));
+await rejects("a product not on the sale is refused", () => ret(R1, "rt-sale-01", "rt-ret-0001", [{ item_id: rItem, qty: 1, restock: true }]));
+await rejects("no receipt, no return", () => ret(R1, "rt-no-such-sale", "rt-ret-0001", [{ item_id: tItem, qty: 1, restock: true }]));
+await ok("a manager takes back 2 of 5, back on the shelf: 18,000 given back", async () => {
+  eq((await ret(R3, "rt-sale-01", "rt-ret-0001", [{ item_id: tItem, qty: 2, restock: true }])).r, 18000, "refund");
+  eq(await stockOf(tItem), 10, "stock 8 + 2");
+  // the sale took the 3 of batch A1 (sooner) and 2 of the later one: 2 go back to A1
+  eq(await tLots(), "2099-01-01:A1=2,2099-06-01:=8", "lots");
+  const m = await one(R1, "select note, type, qty::numeric::text q, batch, reason_code, sale_id from movements where item_id = $1 order by created_at desc, type limit 1", [tItem]);
+  eq(`${m.note}/${m.type}/${m.q}/${m.batch}/${m.reason_code}/${m.sale_id}`, "return/in/2/A1/changed_mind/null", "movement");
+  const r = await one(R1, "select count(*) n, sum(refund) s, bool_and(restock) k, min(created_by::text) who from returns where client_id = 'rt-ret-0001'");
+  eq(`${r.n}/${r.s}/${r.k}/${r.who}`, `1/18000/true/${R3}`, "rows");
+});
+await ok("sent twice, it is done once", async () => {
+  eq((await ret(R3, "rt-sale-01", "rt-ret-0001", [{ item_id: tItem, qty: 2, restock: true }])).r, 18000, "refund");
+  eq(await stockOf(tItem), 10, "stock");
+});
+await rejects("never more than is left on the sale", () => ret(R1, "rt-sale-01", "rt-ret-0002", [{ item_id: tItem, qty: 4, restock: true }]));
+await ok("the refusal says how many are left", async () => {
+  const e = await ret(R1, "rt-sale-01", "rt-ret-0002", [{ item_id: tItem, qty: 4, restock: true }]).catch((x) => x);
+  eq(/return more than sold: RT-1 has 3/.test(e.message), true, e.message);
+});
+await rejects("a sale with a return cannot be voided", () =>
+  as(R1, "select void_sale_by_client($1, 'rt-sale-01', null::timestamptz, 'changed_mind'::text, null::text)", [shopR]));
+await ok("the last 3, damaged (not back on the shelf): what is left of the 45,000, by transfer", async () => {
+  eq((await ret(R1, "rt-sale-01", "rt-ret-0003", [{ item_id: tItem, qty: 3, restock: false }], { method: "transfer", reason: "damaged" })).r, 27000, "refund");
+  eq(await stockOf(tItem), 10, "no stock back");
+  eq(await tLots(), "2099-01-01:A1=2,2099-06-01:=8", "lots");
+  const r = await one(R1, "select sum(qty)::numeric::text q, sum(refund) s, min(method) m from returns where client_id = 'rt-ret-0003'");
+  eq(`${r.q}/${r.s}/${r.m}`, "3/27000/transfer", "rows");
+  // they left from the later batch (the 1 left of A1, then 2 more): the rows say which
+  eq((await one(R1, "select string_agg(coalesce(batch, expiry::text) || '=' || qty::numeric::text, ',' order by expiry) s from returns where client_id = 'rt-ret-0003'")).s, "A1=1,2099-06-01=2", "batches");
+});
+await rejects("nothing left to return", () => ret(R1, "rt-sale-01", "rt-ret-0004", [{ item_id: tItem, qty: 1, restock: true }]));
+await ok("a refund split over batches still adds up", async () => {
+  await sellT("rt-sale-02", [{ item_id: tItem, qty: 3 }], 1000); // 29,000: 9,666.67 each
+  eq((await ret(R1, "rt-sale-02", "rt-ret-0005", [{ item_id: tItem, qty: 1, restock: true }])).r, 9667, "one");
+  eq((await ret(R1, "rt-sale-02", "rt-ret-0006", [{ item_id: tItem, qty: 2, restock: true }])).r, 19333, "the rest");
+});
+await rejects("a voided sale cannot be returned", async () => {
+  await sellT("rt-sale-03", [{ item_id: tItem, qty: 1 }]);
+  await as(R1, "select void_sale_by_client($1, 'rt-sale-03', null::timestamptz, 'changed_mind'::text, null::text)", [shopR]);
+  await ret(R1, "rt-sale-03", "rt-ret-0007", [{ item_id: tItem, qty: 1, restock: true }]);
+});
+await ok("a sale without returns can still be voided", async () =>
+  eq((await one(R1, "select status from sales where client_id = 'rt-sale-03'")).status, "void", "status"));
+await rejects("more than 7 days after the sale is too late", async () => {
+  await sellT("rt-sale-04", [{ item_id: tItem, qty: 1 }], 0, new Date(Date.now() - 8 * 864e5).toISOString(), true);
+  await ret(R1, "rt-sale-04", "rt-ret-0008", [{ item_id: tItem, qty: 1, restock: true }]);
+});
+await ok("6 days after is fine", async () => {
+  await sellT("rt-sale-05", [{ item_id: tItem, qty: 1 }], 0, new Date(Date.now() - 6 * 864e5).toISOString(), true);
+  eq((await ret(R1, "rt-sale-05", "rt-ret-0009", [{ item_id: tItem, qty: 1, restock: true }])).r, 10000, "refund");
+});
+await ok("a no-date batch comes back into a batch with its number", async () => {
+  const u = (await one(R1, "insert into items (shop_id, sku, name, price) values ($1, 'RT-2', 'Soap', 4000) returning id", [shopR])).id;
+  await as(R1, "select adjust_stock($1, 4::numeric, 'scan', null::date, 'rt-in-0003', null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text, null::uuid)", [u]);
+  await db.query("insert into lots (shop_id, item_id, expiry, qty, batch) values ($1, $2, null, 4, 'L9')", [shopR, u]);
+  await sellT("rt-sale-06", [{ item_id: u, qty: 4 }]);
+  eq(await tLots(u), null, "all sold");
+  await ret(R1, "rt-sale-06", "rt-ret-0010", [{ item_id: u, qty: 1, restock: true }]);
+  eq(await tLots(u), "-:L9=1", "batch back");
+  eq(await stockOf(u), 1, "stock");
+});
+await ok("what the app queues for a return (remote.js SEND) names exactly the function's arguments", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/data/remote.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const send = src.slice(src.indexOf("const SEND = {"), src.indexOf("\n};", src.indexOf("const SEND = {")));
+  const m = /\n  return: \(r, a\) =>\s*rpc\("return_sale", \{([\s\S]*?)\}\)/.exec(send);
+  if (!m) throw new Error("SEND.return not found");
+  const keys = [...m[1].matchAll(/(p_\w+):/g)].map((x) => x[1]);
+  if (m[1].includes("...reasonParams(a)")) keys.push("p_reason", "p_reason_text");
+  const args = (await one(R1, "select proargnames from pg_proc where proname = 'return_sale'")).proargnames;
+  eq(keys.sort().join(","), [...args].sort().join(","), "return_sale");
+});
+await ok("devices download returns", async () => {
+  const c = (await one(R1, "select sync_changes($1, now() - interval '1 hour') c", [shopR])).c;
+  eq(c.returns.filter((x) => x.client_id == "rt-ret-0003").length, 2, "rows");
+});
+await ok("a member of another shop sees no returns", async () =>
+  eq((await one(B, "select count(*) n from returns")).n, 0, "rows"));
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

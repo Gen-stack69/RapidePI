@@ -317,10 +317,52 @@ const BUILD = {
             whoOf(s, x.voided_by),
           ]),
       );
+    // One line per product and batch a customer brought back (035).
+    const rets = (s.returns || []).filter((r) => sale.has(r.sale_id)),
+      retCols = [
+        col("no", "c"),
+        col("date", "c"),
+        col("receipt", "c"),
+        col("sku"),
+        col("name"),
+        col("qty", "n"),
+        col("refund", "m"),
+        col("payment"),
+        col("restock"),
+        col("reason"),
+        col("user"),
+      ],
+      retRows = number(
+        [...rets]
+          .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+          .map((r) => [
+            dmyhm(r.created_at),
+            saleNo(sale.get(r.sale_id)),
+            r.sku,
+            r.name,
+            +r.qty,
+            +r.refund,
+            pay(r.method),
+            t(r.restock ? "rp.restockYes" : "rp.restockNo"),
+            reasonLabel(r.reason, r.reason_text),
+            whoOf(s, r.created_by),
+          ]),
+      ),
+      given = add(rets, "refund");
     return {
       period: dates.length ? `${dmy(dates[0])} – ${dmy(dates[dates.length - 1])}` : "",
       tables: [
         { cols, groups, grand: null },
+        ...(rets.length
+          ? [
+              {
+                title: t("rp.returnList"),
+                cols: retCols,
+                groups: [{ title: "", rows: retRows, total: totalRow(retCols.length, t("rp.total"), { 5: sum(retRows, 5), 6: sum(retRows, 6) }) }],
+                grand: null,
+              },
+            ]
+          : []),
         ...(bad.length
           ? [
               {
@@ -341,6 +383,12 @@ const BUILD = {
         [t("rp.s.cash"), add(ok.filter((x) => x.method != "transfer"), "total"), "m"],
         [t("rp.s.transfer"), add(ok.filter((x) => x.method == "transfer"), "total"), "m"],
         [t("rp.s.voided", { n: bad.length }), add(bad, "total"), "m"],
+        ...(rets.length
+          ? [
+              [t("rp.s.refunds", { n: new Set(rets.map((r) => r.client_id)).size }), given, "m"],
+              [t("rp.s.kept"), add(ok, "total") - given, "m"],
+            ]
+          : []),
       ],
     };
   },

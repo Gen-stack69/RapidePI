@@ -9,7 +9,7 @@ import { state, isOwner, canWrite, cashierUi } from "../data/store.js";
 import { lookupCode, status } from "../lib/expiry.js";
 import { receiptHtml, printReceipt, paper } from "../lib/receipt.js";
 import { isQr } from "../lib/camera.js";
-import { linePrice, priceOf, vatOf, saleNo, saleBatchQty, expiredQty } from "../data/apply.js";
+import { linePrice, priceOf, vatOf, saleNo, saleBatchQty, expiredQty, returnable, refundOf, returnLate, RETURN_DAYS } from "../data/apply.js";
 import { today } from "../lib/expiry.js";
 import { describe, tillQr, qrSvg, saleRef } from "../lib/payqr.js";
 
@@ -318,7 +318,7 @@ export function showReceipt(cid) {
   if (!sale) return;
   const id = sale.client_id,
     lines = state.saleLines.filter((l) => l.sale_id == sale.id),
-    html = receiptHtml(state.shop, sale, lines, saleBatchQty(state.movements, sale.id)),
+    html = receiptHtml(state.shop, sale, lines, saleBatchQty(state.movements, sale.id), returnsOf(sale)),
     dlg = $("#dlg");
   const p = paper(),
     size = (n) =>
@@ -339,6 +339,7 @@ export function printSale(cid) {
         sale,
         state.saleLines.filter((l) => l.sale_id == sale.id),
         saleBatchQty(state.movements, sale.id),
+        returnsOf(sale),
       ),
     );
 }
@@ -360,6 +361,89 @@ export async function voidIt(cid) {
     },
   );
   if (f) toast(t("pos.voided", { n: saleNo(sale) }));
+}
+
+// ---------- customer returns (035) ----------
+// Owners and managers, up to RETURN_DAYS after the sale, always from a receipt.
+const returnsOf = (sale) => state.returns.filter((r) => r.sale_id == sale.id);
+const mayReturn = () => state.role != "cashier" && !cashierUi() && canWrite();
+// "A-0042", "a42", "#A-42" and "A 42" are the same receipt.
+const receiptKey = (v) => {
+  const s = String(v || "").toUpperCase().replace(/[#\s]/g, ""),
+    m = /^([A-Z]*)-?0*(\d+)$/.exec(s);
+  return m ? m[1] + "-" + +m[2] : s;
+};
+const left = (sale) => returnable({ sale_lines: state.saleLines, returns: state.returns }, sale);
+// Why this receipt can't take a return, or "".
+function cantReturn(sale) {
+  if (sale.status == "void") return t("err.saleVoided");
+  if (returnLate(sale)) return t("err.returnLate", { n: RETURN_DAYS });
+  if (!left(sale).some((x) => x.left > 0)) return t("ret.allBack");
+  return "";
+}
+
+/** ↩ Return: find the receipt by its number, then take the return. */
+export async function returnFind() {
+  let found = null;
+  const f = await form(
+    t("ret.title"),
+    [{ k: "no", label: t("ret.receiptNo"), required: true, hint: t("ret.receiptHint", { n: RETURN_DAYS }) }],
+    t("ret.find"),
+    "",
+    (v) => {
+      const k = receiptKey(v.no),
+        s = state.sales.find((x) => receiptKey(saleNo(x)) == k);
+      if (!s) return t("ret.notFound", { n: String(v.no).trim() });
+      const why = cantReturn(s);
+      if (why) return why;
+      found = s;
+      return "";
+    },
+  );
+  if (f && found) await returnIt(found.client_id);
+}
+
+/** The return itself: how many of each product come back, and whether they go back on the shelf. */
+export async function returnIt(cid) {
+  const sale = find(cid);
+  if (!sale) return;
+  const why = cantReturn(sale);
+  if (why) return toast(why, true);
+  const rows = left(sale).filter((x) => x.left > 0),
+    qtyOf = (v, i) => Math.min(Math.max(+v["q" + i] || 0, 0), rows[i].left),
+    fields = rows.flatMap((x, i) => [
+      { k: "q" + i, label: x.name, type: "number", hint: t("ret.left", { n: num(x.left), sold: num(x.sold) }) },
+      { k: "k" + i, label: t("ret.restock"), type: "checkbox", value: true },
+    ]);
+  fields.push(
+    { k: "method", label: t("ret.method"), type: "select", value: sale.method, options: [["cash", t("pos.cash")], ["transfer", t("pos.transfer")]] },
+    ...reasonFields("return"),
+  );
+  let refund = 0,
+    units = 0;
+  const f = await form(
+    t("ret.titleN", { n: saleNo(sale) }),
+    fields,
+    t("ret.ok"),
+    E(t("ret.note", { date: dt(sale.created_at), total: fmt(sale.total) })),
+    async (v) => {
+      const lines = rows
+        .map((x, i) => ({ item_id: x.item_id, qty: +v["q" + i] || 0, restock: !!v["k" + i] }))
+        .filter((l) => l.qty > 0);
+      if (!lines.length) return t("err.returnNothing");
+      const why = reasonOf(v);
+      if (why.why) return why.why;
+      units = lines.reduce((a, l) => a + l.qty, 0);
+      refund = await store.returnSale(sale.id, { lines, method: v.method, reason: why });
+      return "";
+    },
+    (fm) => {
+      const v = Object.fromEntries(new FormData(fm));
+      const sum = rows.reduce((a, x, i) => a + (qtyOf(v, i) ? refundOf(x, qtyOf(v, i)) : 0), 0);
+      return sum ? t("ret.refundLive", { total: fmt(sum) }) : "";
+    },
+  );
+  if (f) toast(tn("ret.done", units, { total: fmt(refund) }));
 }
 
 // ---------- drawing ----------
@@ -429,11 +513,17 @@ function salesHtml() {
     sum = (L) => L.reduce((a, x) => a + +x.total, 0),
     count = new Map();
   for (const l of state.saleLines) count.set(l.sale_id, (count.get(l.sale_id) || 0) + +l.qty);
+  // money given back per sale (035), and today's
+  const back = new Map();
+  for (const r of state.returns) back.set(r.sale_id, (back.get(r.sale_id) || 0) + +r.refund);
+  const refunds = state.returns.filter((r) => isToday(r.created_at)).reduce((a, r) => a + +r.refund, 0);
   return `<h3>${t("pos.today")}<small>${tn("pos.todaySum", ok.length, {
     total: fmt(sum(ok)),
     cash: fmt(sum(ok.filter((x) => x.method == "cash"))),
     transfer: fmt(sum(ok.filter((x) => x.method != "cash"))),
-  })}</small></h3>${
+  })}${refunds ? ` · ${t("ret.today", { total: fmt(refunds) })}` : ""}</small></h3>${
+    mayReturn() ? `<p class="row"><button class="g" data-act="posReturnFind">↩ ${t("ret.btn")}</button></p>` : ""
+  }${
     today.length
       ? `<table class="rt">${today
           .map(
@@ -446,10 +536,14 @@ function salesHtml() {
                 count.get(x.id) || 0,
               )}</td><td data-l="${E(t("th.total"))}">${fmt(x.total)}</td><td data-l="${E(t("th.method"))}">${t(
                 x.status == "void" ? "pos.voidTag" : x.method == "cash" ? "pos.cash" : "pos.transfer",
-              )}</td><td class="act"><button class="g" data-act="posReceipt" data-id="${E(x.client_id)}" title="${E(
+              )}${back.get(x.id) ? ` <span class="tag warn">↩ −${fmt(back.get(x.id))}</span>` : ""}</td><td class="act"><button class="g" data-act="posReceipt" data-id="${E(x.client_id)}" title="${E(
                 t("pos.receipt"),
               )}">🧾</button>${
-                isOwner() && !cashierUi() && x.status != "void"
+                mayReturn() && !cantReturn(x)
+                  ? ` <button class="g" data-act="posReturn" data-id="${E(x.client_id)}" title="${E(t("ret.btn"))}">↩</button>`
+                  : ""
+              }${
+                isOwner() && !cashierUi() && x.status != "void" && !back.has(x.id)
                   ? ` <button class="g" data-act="posVoid" data-id="${E(x.client_id)}">${t("pos.void")}</button>`
                   : ""
               }</td></tr>`,

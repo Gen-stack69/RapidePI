@@ -23,6 +23,7 @@ export const {
   unblockLot,
   createSale,
   voidSale,
+  returnSale,
   importItems,
   createOrder,
   receiveLine,

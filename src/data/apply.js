@@ -6,7 +6,7 @@
 // It mirrors the database functions in supabase/migrations, so the screen
 // shows what the server will end up with.
 //
-// db: { items, packs, pack_receipts, customers, lots, ulots, movements, sales, sale_lines, orders, item_places, transfers, settings }, where
+// db: { items, packs, pack_receipts, customers, lots, ulots, movements, sales, sale_lines, returns, orders, item_places, transfers, settings }, where
 // lots are the dated batches and ulots the no-date ones (019: a delivery with a batch no. but no date),
 // settings maps shop id → { auto_reorder, vat_rate, ... }. Lists are changed in place.
 // ctx: { shopId, userId, at (ISO time it happened), short (may go below zero),
@@ -510,6 +510,8 @@ export function importSale(db, ctx, r, receipt_no) {
  * does nothing (a resent void must not fail). */
 export function voidSale(db, ctx, s) {
   if (s.status == "void") return;
+  // some units are back already (035): return the rest instead
+  if (RT(db).some((r) => r.sale_id == s.id)) fail("err.saleReturned");
   const back = new Map();
   for (const m of db.movements)
     if (m.sale_id == s.id && m.type == "out" && m.item_id) {
@@ -525,6 +527,151 @@ export function voidSale(db, ctx, s) {
   s.void_reason = ctx.reason || null;
   s.void_reason_text = (ctx.reason && String(ctx.reasonText || "").trim()) || null;
   s.voided_by = ctx.userId ?? null;
+}
+
+// ---------- customer returns (035: return_sale) ----------
+export const RETURN_DAYS = 7;
+export const RETURN_REASONS = ["changed_mind", "wrong_item", "damaged", "expired", "other"];
+const RT = (db) => (db.returns ||= []);
+/** Too late to bring back (more than 7 days after the sale). */
+export const returnLate = (sale, when = new Date().toISOString()) =>
+  new Date(when) - new Date(sale.created_at) > RETURN_DAYS * 864e5;
+/** What of a sale can still come back, one entry per product: sold, back
+ * (returned before), left, paid (what was really paid for all of it: its
+ * lines less its share of the discount) and given (refunded before). */
+export function returnable(db, sale) {
+  const by = new Map();
+  for (const l of db.sale_lines || [])
+    if (l.sale_id == sale.id && l.item_id) {
+      if (!by.has(l.item_id)) by.set(l.item_id, { item_id: l.item_id, sku: l.sku, name: l.name, sold: 0, back: 0, paid: 0, given: 0 });
+      const x = by.get(l.item_id);
+      x.sold += +l.qty;
+      x.paid += +l.line_total;
+    }
+  const share = +sale.subtotal > 0 ? +sale.total / +sale.subtotal : 0;
+  for (const x of by.values()) x.paid *= share;
+  for (const r of RT(db))
+    if (r.sale_id == sale.id && by.has(r.item_id)) {
+      by.get(r.item_id).back += +r.qty;
+      by.get(r.item_id).given += +r.refund;
+    }
+  return [...by.values()].map((x) => ({ ...x, left: x.sold - x.back }));
+}
+/** The money given back for qty more units of one entry of returnable():
+ * whole kip; the last units get what is left, so a product's refunds add up. */
+export const refundOf = (x, qty) =>
+  qty == x.left ? Math.max(Math.round(x.paid) - x.given, 0) : Math.round((x.paid * qty) / x.sold);
+
+/** return_sale(): a = { client_id, sale_client_id, lines: [{ item_id, qty,
+ * restock }], method }, with ctx.reason / reasonText. Restocked units go back
+ * into the batch they left from; the rest change no stock. Returns the refund. */
+export function returnSale(db, ctx, a) {
+  const done = RT(db).filter((r) => r.client_id == a.client_id);
+  if (done.length) return done.reduce((n, r) => n + +r.refund, 0); // sent twice
+  const s =
+    db.sales.find((x) => x.client_id == a.sale_client_id && (!x.shop_id || x.shop_id == ctx.shopId)) || fail("err.saleNotFound");
+  if (s.status == "void") fail("err.saleVoided");
+  if (!a.lines?.length) fail("err.returnNothing");
+  if (returnLate(s, at(ctx))) fail("err.returnLate", { n: RETURN_DAYS });
+  let sum = 0;
+  for (const line of a.lines) {
+    const qty = +line.qty;
+    if (!(qty > 0 && qty < 1e12)) fail("err.qtyPositive");
+    const x = returnable(db, s).find((e) => e.item_id == line.item_id) || fail("err.returnNotOnSale"),
+      it = db.items.find((i) => i.id == line.item_id) || fail("err.itemNotFound");
+    if (qty > x.left) fail("err.returnTooMany", { name: it.name, n: x.left });
+    const refund = refundOf(x, qty);
+    // the batches it left from, less what came back from each before
+    const outs = new Map();
+    for (const m of db.movements)
+      if (m.sale_id == s.id && m.item_id == it.id && m.type == "out") {
+        const k = (m.expiry || "") + "|" + (m.batch || "");
+        const o = outs.get(k) || { expiry: m.expiry || null, batch: m.batch || null, qty: 0, at: m.created_at };
+        o.qty += +m.qty;
+        if (String(m.created_at) < String(o.at)) o.at = m.created_at;
+        outs.set(k, o);
+      }
+    for (const r of RT(db))
+      if (r.sale_id == s.id && r.item_id == it.id) {
+        const o = outs.get((r.expiry || "") + "|" + (r.batch || ""));
+        if (o) o.qty -= +r.qty;
+      }
+    const parts = [];
+    let left = qty;
+    for (const o of [...outs.values()].sort(
+      (p, q) =>
+        String(p.at).localeCompare(String(q.at)) ||
+        String(p.expiry || "9999").localeCompare(String(q.expiry || "9999")) ||
+        (p.batch ? 1 : 0) - (q.batch ? 1 : 0) ||
+        String(p.batch || "").localeCompare(String(q.batch || "")),
+    )) {
+      if (!left) break;
+      if (o.qty <= 0) continue;
+      const n = Math.min(o.qty, left);
+      parts.push({ ...o, qty: n });
+      left -= n;
+    }
+    if (left > 0) parts.push({ expiry: null, batch: null, qty: left });
+    // each part its share of the refund, rounded so the parts add up to it
+    let done = 0;
+    for (const p of parts) {
+      const share = Math.round((refund * (done + p.qty)) / qty) - Math.round((refund * done) / qty);
+      done += p.qty;
+      RT(db).unshift({
+        id: uid(),
+        shop_id: ctx.shopId,
+        client_id: a.client_id,
+        sale_id: s.id,
+        item_id: it.id,
+        sku: it.sku,
+        name: it.name,
+        qty: p.qty,
+        expiry: p.expiry,
+        batch: p.batch,
+        refund: share,
+        restock: !!line.restock,
+        method: a.method == "transfer" ? "transfer" : "cash",
+        reason: ctx.reason || null,
+        reason_text: (ctx.reason && String(ctx.reasonText || "").trim()) || null,
+        created_by: ctx.userId ?? null,
+        created_at: at(ctx),
+      });
+      if (!line.restock) continue;
+      it.qty = +it.qty + p.qty;
+      it.updated_at = new Date().toISOString();
+      // batches never hold more than the stock (as stock_move)
+      const n = Math.min(p.qty, Math.max(+it.qty, 0));
+      if (p.expiry && n > 0) {
+        const lot = db.lots.find((l) => l.item_id == it.id && l.expiry == p.expiry);
+        if (lot) Object.assign(lot, { qty: +lot.qty + n, batch: addBatch(lot.batch, p.batch) });
+        else db.lots.push({ id: uid(), shop_id: it.shop_id, item_id: it.id, expiry: p.expiry, qty: n, batch: p.batch, created_at: at(ctx) });
+      } else if (p.batch && n > 0) {
+        // a no-date batch: into one with the same number still on the shelf (020)
+        const same = sameBatch(db, it.id, p.batch);
+        if (same) same.qty = +same.qty + n;
+        else U(db).push({ id: uid(), shop_id: it.shop_id, item_id: it.id, expiry: null, qty: n, batch: p.batch, created_at: at(ctx) });
+      }
+      db.movements.push({
+        id: uid(),
+        shop_id: it.shop_id,
+        item_id: it.id,
+        sku: it.sku,
+        type: "in",
+        qty: p.qty,
+        note: "return",
+        party: "",
+        location_id: null,
+        expiry: p.expiry,
+        batch: p.batch,
+        sale_id: null,
+        created_at: at(ctx),
+        ...why(ctx),
+      });
+    }
+    if (line.restock) autoReorder(db, it);
+    sum += refund;
+  }
+  return sum;
 }
 
 /** receive_pack(): boxes of a pack arrive. With a count, boxes x size go into

@@ -93,11 +93,17 @@ export const sets = (s) => {
         "Void reason",
         "Voided by",
         "Cashier",
+        // Appended (035): units of the product a customer brought back, and the
+        // money given back, on the product's first line in the sale.
+        "Returned",
+        "Refund (LAK)",
       ],
       ...(s.saleLines || [])
         .filter((l) => sale.has(l.sale_id))
         .map((l) => {
-          const x = sale.get(l.sale_id);
+          const x = sale.get(l.sale_id),
+            first = (s.saleLines || []).find((o) => o.sale_id == l.sale_id && o.item_id == l.item_id) == l,
+            back = first ? (s.returns || []).filter((r) => r.sale_id == l.sale_id && r.item_id == l.item_id) : [];
           return [
             isoTime(x.created_at),
             saleNo(x),
@@ -114,6 +120,8 @@ export const sets = (s) => {
             x.status == "void" ? reasonLabel(x.void_reason, x.void_reason_text) : "",
             x.status == "void" ? whoOf(s, x.voided_by) : "",
             whoOf(s, x.cashier),
+            back.length ? back.reduce((a, r) => a + +r.qty, 0) : "",
+            back.length ? back.reduce((a, r) => a + +r.refund, 0) : "",
           ];
         }),
     ],
