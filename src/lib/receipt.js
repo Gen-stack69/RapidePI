@@ -29,7 +29,8 @@ export function setPaper(p) {
   } catch {}
 }
 
-export function receiptHtml(shop, sale, lines, batches = new Map()) {
+// returns: the sale's customer returns (035), shown under the total.
+export function receiptHtml(shop, sale, lines, batches = new Map(), returns = []) {
   const row = (a, b, cls = "") => `<tr class="${cls}"><td>${a}</td><td>${b}</td></tr>`;
   return `<div class="receipt p${paper()}"><h4>${E(shop.name)}</h4><p class="c">${t("rc.no", { n: saleNo(sale) })}<br>${dt(
     sale.created_at,
@@ -56,7 +57,30 @@ export function receiptHtml(shop, sale, lines, batches = new Map()) {
   }${row(
     t(sale.method == "cash" ? "pos.cash" : "pos.transfer"),
     fmt(sale.paid),
-  )}${sale.method == "cash" ? row(t("pos.change"), fmt(sale.change_due)) : ""}</table><p class="c">${t("rc.thanks")}</p></div>`;
+  )}${sale.method == "cash" ? row(t("pos.change"), fmt(sale.change_due)) : ""}</table>${returnsHtml(sale, returns, row)}<p class="c">${t("rc.thanks")}</p></div>`;
+}
+
+// Each return: when, what came back and the money given back; then what the
+// customer kept paid for.
+function returnsHtml(sale, returns, row) {
+  if (!returns.length) return "";
+  const by = new Map();
+  for (const r of [...returns].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))))
+    (by.get(r.client_id) || by.set(r.client_id, []).get(r.client_id)).push(r);
+  const given = returns.reduce((a, r) => a + +r.refund, 0);
+  return `<table class="sum">${[...by.values()]
+    .map((list) => {
+      const per = new Map();
+      for (const r of list) {
+        const x = per.get(r.item_id) || per.set(r.item_id, { name: r.name, qty: 0, refund: 0 }).get(r.item_id);
+        x.qty += +r.qty;
+        x.refund += +r.refund;
+      }
+      return `${row(`<b>${t("rc.returned")}</b>`, `<small>${dt(list[0].created_at)}</small>`)}${[...per.values()]
+        .map((x) => row(`${num(x.qty)} × ${E(x.name)}`, "−" + fmt(x.refund), "sub"))
+        .join("")}${row(t(list[0].method == "cash" ? "rc.backCash" : "rc.backTransfer"), "−" + fmt(list.reduce((a, r) => a + +r.refund, 0)))}`;
+    })
+    .join("")}${row(`<b>${t("rc.kept")}</b>`, `<b>${fmt(Math.max(+sale.total - given, 0))}</b>`, "big")}</table>`;
 }
 
 // Print just the receipt: the page hides everything else while printing.

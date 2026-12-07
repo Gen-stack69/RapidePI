@@ -41,6 +41,8 @@ export function importPlan(list, items, packs) {
 export const REASONS = {
   remove: ["damaged", "expired", "theft", "own_use", "count", "returned", "other"],
   void: ["wrong_item", "changed_mind", "duplicate", "other"],
+  // a customer return (035)
+  return: ["changed_mind", "wrong_item", "damaged", "expired", "other"],
 };
 /** A reason { code, text } checked as use_reason() does, or it throws. */
 export function checkReason(kind, r) {

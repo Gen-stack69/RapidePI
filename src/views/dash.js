@@ -81,7 +81,7 @@ const short = (kip) =>
   ((+kip || 0) / kipPer(ui.cur)).toLocaleString(locale(), { notation: "compact", maximumFractionDigits: 1 });
 
 // Takings per day for the last 7 days, today last.
-function week(sales) {
+function week(sales, returns = []) {
   const days = [...Array(7)].map((_, j) => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -94,11 +94,16 @@ function week(sales) {
     const day = by.get(new Date(x.created_at).toDateString());
     if (day) day.total += +x.total;
   }
+  // money given back (035) comes off the day it was given back
+  for (const r of returns) {
+    const day = by.get(new Date(r.created_at).toDateString());
+    if (day) day.total -= +r.refund;
+  }
   return days;
 }
 
 function salesChart(s) {
-  const days = week(s.sales),
+  const days = week(s.sales, s.returns),
     sum = days.reduce((a, x) => a + x.total, 0),
     top = Math.max(...days.map((x) => x.total)),
     // A round top line: 1, 2 or 5 times a power of ten.
@@ -209,6 +214,7 @@ export default function dash(s) {
     retail = I.reduce((a, i) => a + i.qty * i.price, 0),
     day = new Date().toDateString(),
     sold = s.sales.filter((x) => x.status != "void" && new Date(x.created_at).toDateString() == day),
+    given = (s.returns || []).filter((r) => new Date(r.created_at).toDateString() == day).reduce((a, r) => a + +r.refund, 0),
     dated = s.lots.filter((l) => status(l.expiry) != "ok");
   const pick = `<div class="row" style="justify-content:flex-end;margin-bottom:10px"><span class="mut">${t(
     "dash.showIn",
@@ -216,7 +222,7 @@ export default function dash(s) {
     (c) => `<option value="${c}"${c == ui.cur ? " selected" : ""}>${SIGN[c]} ${c}</option>`,
   ).join("")}</select></div>`;
   return `${pick}<div class="stats">${[
-    tile("rep", "t-in", "🧾", t("dash.sales"), fmtIn(sold.reduce((a, x) => a + +x.total, 0), ui.cur), tn("dash.sales.sub", sold.length), "in"),
+    tile("rep", "t-in", "🧾", t("dash.sales"), fmtIn(sold.reduce((a, x) => a + +x.total, 0) - given, ui.cur), tn("dash.sales.sub", sold.length) + (given ? " · " + t("ret.today", { total: fmtIn(given, ui.cur) }) : ""), "in"),
     tile("inv", "t-warn", "⚠", t("dash.low"), num(lo), t("dash.low.of", { n: num(I.length) }), lo ? "warn" : ""),
     tile(
       "exp",

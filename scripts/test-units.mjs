@@ -1654,6 +1654,79 @@ await ok("a no-date batch: blocked by id, written off by id (= write_off_batch)"
   eq(`${m.batch}/${m.reason_code}/${m.qty}`, "L77/returned/3", "movement");
 });
 
+// ---------- customer returns (= 035) ----------
+const returnDb = () => {
+  const shopId = "s",
+    ctx = { shopId, at: new Date().toISOString(), userId: "u1" },
+    d = {
+      items: [{ id: "j", shop_id: shopId, sku: "JUICE", name: "Juice", qty: 13, price: 10000, min_qty: 0 }],
+      packs: [],
+      lots: [
+        { id: "a", shop_id: shopId, item_id: "j", expiry: "2099-01-01", qty: 3, batch: "A1" },
+        { id: "b", shop_id: shopId, item_id: "j", expiry: "2099-06-01", qty: 10, batch: null },
+      ],
+      ulots: [],
+      movements: [],
+      sales: [],
+      sale_lines: [],
+      returns: [],
+      orders: [],
+      customers: [],
+      settings: { [shopId]: {} },
+    };
+  // 5 juices with 5,000 off: 45,000 paid, 9,000 each
+  AP.sale(d, ctx, { id: "x1", client_id: "x1", lines: [{ item_id: "j", qty: 5 }], discount: 5000, paid: 1e9 });
+  return { d, ctx };
+};
+const lotsOf = (d) => d.lots.map((l) => `${l.expiry}:${l.batch || ""}=${l.qty}`).join(",");
+await ok("a return: refund from what was paid, units back into the batch they left (= 035's return_sale)", async () => {
+  const { d, ctx } = returnDb();
+  eq(lotsOf(d), "2099-06-01:=8", "sold A1 and 2 of the later batch");
+  const back = (cid, lines, more = {}) =>
+    AP.returnSale(d, { ...ctx, reason: "changed_mind", ...more }, { client_id: cid, sale_client_id: "x1", lines, method: more.method || "cash" });
+  eq(back("r1", [{ item_id: "j", qty: 2, restock: true }]), 18000, "refund");
+  eq(back("r1", [{ item_id: "j", qty: 2, restock: true }]), 18000, "sent twice: once");
+  eq(`${d.items[0].qty}|${lotsOf(d)}`, "10|2099-06-01:=8,2099-01-01:A1=2", "back into A1");
+  const m = d.movements.at(-1);
+  eq(`${m.note}/${m.type}/${m.qty}/${m.batch}/${m.reason_code}/${m.sale_id}`, "return/in/2/A1/changed_mind/null", "movement");
+  eq(errKey(() => back("r2", [{ item_id: "j", qty: 4, restock: true }])), "err.returnTooMany", "more than is left");
+  eq(errKey(() => back("r2", [])), "err.returnNothing", "nothing");
+  eq(errKey(() => back("r2", [{ item_id: "zz", qty: 1 }])), "err.returnNotOnSale", "not on the sale");
+  eq(errKey(() => AP.voidSale(d, ctx, d.sales[0])), "err.saleReturned", "no void after a return");
+  eq(back("r3", [{ item_id: "j", qty: 3, restock: false }], { method: "transfer", reason: "damaged" }), 27000, "the rest");
+  eq(d.items[0].qty, 10, "damaged: no stock back");
+  eq(d.returns.filter((r) => r.client_id == "r3").map((r) => `${r.batch || r.expiry}=${r.qty}:${r.refund}`).sort().join(","), "2099-06-01=2:18000,A1=1:9000", "rows per batch");
+  eq(AP.returnable(d, d.sales[0])[0].left, 0, "nothing left");
+});
+await ok("a return is refused when the sale is voided or more than 7 days old", async () => {
+  const { d, ctx } = returnDb();
+  const r = (more = {}) => AP.returnSale(d, { ...ctx, reason: "changed_mind", ...more }, { client_id: "r9", sale_client_id: "x1", lines: [{ item_id: "j", qty: 1 }], method: "cash" });
+  eq(errKey(() => r({ at: new Date(Date.now() + 8 * 864e5).toISOString() })), "err.returnLate", "8 days on");
+  eq(r({ at: new Date(Date.now() + 6 * 864e5).toISOString() }), 9000, "6 days on");
+  const { d: d2, ctx: c2 } = returnDb();
+  AP.voidSale(d2, c2, d2.sales[0]);
+  eq(errKey(() => AP.returnSale(d2, { ...c2, reason: "changed_mind" }, { client_id: "r8", sale_client_id: "x1", lines: [{ item_id: "j", qty: 1 }] })), "err.saleVoided", "voided");
+});
+await ok("refunds of a product add up to what was paid for it", async () => {
+  const shopId = "s",
+    ctx = { shopId, at: new Date().toISOString() },
+    d = { items: [{ id: "j", shop_id: shopId, sku: "J", name: "J", qty: 9, price: 10000, min_qty: 0 }], packs: [], lots: [], ulots: [], movements: [], sales: [], sale_lines: [], returns: [], orders: [], settings: { s: {} } };
+  AP.sale(d, ctx, { id: "x", client_id: "x", lines: [{ item_id: "j", qty: 3 }], discount: 1000, paid: 1e9 }); // 29,000
+  const r = (cid, qty) => AP.returnSale(d, { ...ctx, reason: "wrong_item" }, { client_id: cid, sale_client_id: "x", lines: [{ item_id: "j", qty, restock: true }] });
+  eq(`${r("a", 1)}+${r("b", 1)}+${r("c", 1)}`, "9667+9667+9666", "29,000 in all");
+});
+await ok("the receipt and the Sales report show returns", async () => {
+  const { d, ctx } = returnDb();
+  AP.returnSale(d, { ...ctx, reason: "changed_mind" }, { client_id: "r1", sale_client_id: "x1", lines: [{ item_id: "j", qty: 2, restock: true }], method: "cash" });
+  const html = receiptHtml({ name: "Shop" }, d.sales[0], d.sale_lines, new Map(), d.returns);
+  eq(html.includes("Returned") && html.includes("Paid after returns") && html.includes("27,000"), true, "receipt");
+  const R = report({ items: d.items, sales: d.sales, saleLines: d.sale_lines, returns: d.returns, shop: { name: "Shop" } }, "Sales");
+  eq(R.tables.length, 2, "a table of returns");
+  eq(R.tables[1].groups[0].rows.length, 1, "one row");
+  const kept = R.summary.find((x) => x[0] == "Sales after refunds (₭)");
+  eq(kept?.[1], 27000, "sales after refunds");
+});
+
 // ---- barcode labels ----
 const BC = await import("../src/lib/barcode.js");
 const LB = await import("../src/lib/labels.js");

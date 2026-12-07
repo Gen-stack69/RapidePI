@@ -52,6 +52,15 @@ function friendly(e) {
   const short = /not enough in that place: (\S+)/i.exec(m);
   if (short) return err("err.placeShort", { n: +short[1] });
   if (/same place/i.test(m)) return err("err.placeSame");
+  // 035: customer returns
+  const more = /return more than sold: (.+?) has (\S+)/i.exec(m);
+  if (more) return err("err.returnTooMany", { name: state.items.find((i) => i.sku == more[1])?.name || more[1], n: +more[2] });
+  if (/too late to return/i.test(m)) return err("err.returnLate", { n: apply.RETURN_DAYS });
+  if (/sale has returns/i.test(m)) return err("err.saleReturned");
+  if (/sale is voided/i.test(m)) return err("err.saleVoided");
+  if (/not on this sale/i.test(m)) return err("err.returnNotOnSale");
+  if (/nothing to return/i.test(m)) return err("err.returnNothing");
+  if (/can take a return/i.test(m)) return err("err.noPerm");
   const imp = /import: (.+)$/im.exec(m);
   if (imp) return err("err.importSales", { why: imp[1] });
   if (/items_shop_sku_uidx|duplicate key/i.test(m)) return err("err.dupSku");
@@ -146,7 +155,7 @@ function watch() {
   const filter = `shop_id=eq.${state.shop.id}`;
   let down = false;
   channel = sb.channel("shop-" + state.shop.id);
-  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers"])
+  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers", "returns"])
     channel.on("postgres_changes", { event: "*", schema: "public", table, filter }, () => {
       if (table == "members") return loadPeople().then(emit, () => {});
       clearTimeout(reloadTimer);
@@ -214,7 +223,7 @@ export async function reload() {
   // The server's clock before reading: later changes are fetched from here
   // (refresh).
   const clock = await rpc("sync_changes", { p_shop: id, p_since: null });
-  const [items, orders, orderLines, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts, locations, places, transfers] =
+  const [items, orders, orderLines, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts, locations, places, transfers, returns] =
     await Promise.all([
     all(() => sel("items").order("sku")),
     // created_at alone is not unique, so id breaks ties and keeps paging stable.
@@ -240,6 +249,8 @@ export async function reload() {
     all(() => sel("item_places").order("id")),
     // Moves between places (033): the last 30 days, like movements.
     all(() => sel("transfers").gte("created_at", since).order("created_at", { ascending: false }).order("id"), CAP.movements),
+    // Customer returns (035): the last 30 days, like sales.
+    all(() => sel("returns").gte("created_at", since).order("created_at", { ascending: false }).order("id"), CAP.saleLines),
   ]);
   server = {
     items: items.rows,
@@ -259,8 +270,9 @@ export async function reload() {
     locations: locations.rows,
     places: places.rows,
     transfers: transfers.rows,
+    returns: returns.rows,
     settings: settings || state.settings,
-    truncated: [items, orders, orderLines, movements, sales, saleLines, transfers].some((r) => r.rows.length < r.total),
+    truncated: [items, orders, orderLines, movements, sales, saleLines, transfers, returns].some((r) => r.rows.length < r.total),
     cursor: clock?.now || null,
   };
   sentSince = [];
@@ -597,7 +609,21 @@ export async function voidSale(id, reason) {
     s = state.sales.find((x) => x.id == id) || fail("err.saleNotFound");
   if (s.status == "void") fail("err.saleVoided");
   if (state.role != "owner") fail("err.noPerm");
+  if (state.returns.some((x) => x.sale_id == s.id)) fail("err.saleReturned");
   await queued("void", { sale_client_id: s.client_id, reason: r.code, reason_text: r.text });
+}
+
+// A customer return (035): owners and managers. lines: [{ item_id, qty, restock }].
+// Checked on a copy first, so a refusal shows at once, even offline.
+export async function returnSale(id, { lines, method, reason }) {
+  if (state.role == "cashier") fail("err.noPerm");
+  const r = checkReason("return", reason),
+    s = state.sales.find((x) => x.id == id) || fail("err.saleNotFound"),
+    a = { client_id: crypto.randomUUID(), sale_client_id: s.client_id, lines, method, reason: r.code, reason_text: r.text },
+    copy = structuredClone({ items: state.items, lots: state.lots, ulots: state.ulots, movements: state.movements, sales: state.sales, sale_lines: state.saleLines, returns: state.returns, orders: [], order_lines: [], settings: {} }),
+    refund = apply.returnSale(copy, { shopId: state.shop.id, reason: r.code, reasonText: r.text }, a);
+  await queued("return", a);
+  return refund;
 }
 
 // The server call for one queued record.
@@ -676,6 +702,16 @@ const SEND = {
       p_at: r.at,
     }),
   close: (r, a) => rpc("close_order", { p_order: a.order_id }),
+  return: (r, a) =>
+    rpc("return_sale", {
+      p_shop: r.shop,
+      p_sale_client_id: a.sale_client_id,
+      p_client_id: a.client_id,
+      p_lines: a.lines,
+      p_method: a.method,
+      p_at: r.at,
+      ...reasonParams(a),
+    }),
   block: (r, a) =>
     rpc("block_lot", { p_item: a.item_id, p_expiry: a.expiry ?? null, p_lot: a.lot_id ?? null, p_reason: a.reason, p_note: a.note || null }),
   unblock: (r, a) => rpc("unblock_lot", { p_item: a.item_id, p_expiry: a.expiry ?? null, p_lot: a.lot_id ?? null }),
@@ -746,6 +782,7 @@ function applyRecord(db, r) {
     if (r.op == "unblock") apply.unblockLot(db, ctx, a);
     if (r.op == "writeoffBatch") apply.writeOffBatch(db, ctx, a);
     if (r.op == "close") apply.closeOrder(db, ctx, a.order_id);
+    if (r.op == "return") apply.returnSale(db, ctx, a);
   } catch {
     // The product is gone from this copy, say. The server decides when it's sent.
   }
@@ -773,6 +810,7 @@ async function rebuild() {
     locations: s.locations || [],
     places: s.places || [],
     transfers: s.transfers || [],
+    returns: s.returns || [],
     shop: s.shop,
     truncated: s.truncated,
   });
@@ -788,6 +826,7 @@ async function rebuild() {
       movements: state.movements,
       sales: state.sales,
       sale_lines: state.saleLines,
+      returns: state.returns,
       orders: state.orders,
       order_lines: state.orderLines,
       locations: state.locations,
@@ -801,6 +840,7 @@ async function rebuild() {
   state.orders.sort(newest);
   state.movements.sort(newest);
   state.transfers.sort(newest);
+  state.returns.sort(newest);
   state.lots.sort((a, b) => (a.expiry < b.expiry ? -1 : 1));
   state.pending = queue.length;
   state.failed = await Q.failed(state.shop.id);

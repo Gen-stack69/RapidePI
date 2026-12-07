@@ -100,6 +100,7 @@ The app picks its backend automatically in `src/data/store.js`:
 - **Product photos** (`014`), shown in the stock list and the till search. Stored in a private Supabase Storage bucket.
 - **Batch / production numbers** on every delivery, with or without an expiry date (`016`–`020`). Inventory rolls down a product's batches; receipts show the batch sold, so a recall can be traced to sales. "Change date" corrects a batch's expiry (`015`), and receiving an inbound order can carry its expiry date (`013`).
 - **Blocked batches** (`034`): a batch can be blocked (Damaged, Recalled, On hold, Other with a note) from its line in Inventory or Expiry dates, or with **⛔ Block a batch** (type or scan the batch no. from a recall notice: every batch with that number, across products, is offered ticked). A blocked batch stays in stock but is never sold, shipped out or sent on an order: `stock_move` takes it last and refuses it unless the change already happened offline (the sale is flagged `blocked`) or is a removal with a reason (write-off, count). The "sell expired" setting doesn't unlock it. Unblock, or write it off (a no-date batch by its id, `write_off_batch`). Home shows "⛔ N blocked batches", Expiry dates lists them first, the Expiry report marks them. Owners and managers only. Stock received later with the same date joins the blocked batch (one batch per product and date).
+- **Customer returns** (`035`): at the till, **↩ Return** (find the receipt by its number, typed loosely: `a42` finds A-0042) or **↩** on a receipt in today's list. Owners and managers only, up to 7 days after the sale, always from a real receipt; an exchange is a return, then a new sale. Type how many of each product come back and untick **Back on the shelf** for anything damaged. The refund is worked out from what was really paid (the product's lines less its share of the receipt's discount, whole kip; the last units get what is left, so a product's refunds add up), in cash or by transfer, with a reason (changed mind, wrong item, damaged, expired, other). Restocked units go back into the batch they left from (a `return` movement with no `sale_id`, so 019/020's void trigger doesn't put the sale's other batches back); units not restocked change no stock. Never more than the sale had, less earlier returns. Kept in `returns` (one row per product and batch back). A sale with a return can't be voided. The receipt lists each return and "Paid after returns"; today's line at the till and Home's sales tile take refunds off; the Sales report lists returns, with Refunds and Sales after refunds in its summary; the Sales export gains Returned / Refund (LAK) columns. Works offline (queued as `return`).
 - **Cashier site and Cashier role** (`021`). Members are Owner, Manager (the old "staff") and Cashier. The cashier site has the till, products and stock to look at, and the scanner to look up; the database enforces what a cashier may do. Owners invite a cashier with a link to the cashier site.
 - **Plan limits** (`023`): products, staff and product photos per plan, besides tills (table in section 7).
 - **Several shops per account**: create another shop and switch between them in Shop & backup.
@@ -263,6 +264,7 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 | `014_item_photos.sql` | An optional photo per product, in the private `product-photos` bucket |
 | `015_change_lot_expiry.sql` | `change_lot_expiry`: move a batch to a corrected date (merges with a batch already on that date) |
 | `016`–`020` | Batch / production numbers: on dated batches, on stock that leaves (receipts), on undated deliveries as their own batches, and merging a repeat of the same batch no. |
+| `035` | Customer returns: `returns` table, `return_sale(shop, sale client id, client id, lines, method, at, reason, reason text)`, no void after a return (`sales_no_void_returned`), `sync_changes` with returns |
 | `034` | Blocked batches: `lots.blocked_at` / `block_reason` / `block_note` / `blocked_by`, `block_lot`, `unblock_lot`, `write_off_batch`; `stock_move` takes blocked batches last and only offline or with a reason |
 | `021_cashier_role.sql` | Owner / Manager / Cashier, for the cashier site |
 | `022_sync_changes.sql` | Devices fetch only rows changed since their last sync |
@@ -355,18 +357,19 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 
 ## 10. Next steps
 
-The live database is at **033** (run and checked 4 Dec 2026); the next new migration is **034**.
+The live database is at **034** (run and checked 5 Dec 2026). `035` (customer returns) is written, waiting to be run; the next new migration after it is **036**.
 
 **Build order (inventory first, decided 4 Dec 2026):**
 1. ~~**Show who made each stock change**~~: done 4 Dec (PR #65).
 2. **Locations**, in three updates: (1) places, and receiving / shipping into and out of them (`032`, live 4 Dec); (2) moving stock between places without changing totals, orders received into a place, counting by place (`033`, live 4 Dec); (3) stock-by-place reports and the place in Movements (with 2). All three are done. The plan is in `tasks/todo.md`. Which batch sits in which place waits for step 3. Very busy warehouses (thousands of changes a day) will also need phones to keep less history than the 10,000-movement copy.
 3. **Only once a real warehouse or distributor uses the app and asks:** holding stock for outbound orders, then picking and sending out with the soonest-expiring batch first. Build these from how that customer actually works.
 4. ~~**Barcode and shelf labels**~~: done 5 Dec. Shop & backup → Places and Inventory print stickers (`src/lib/barcode.js` draws EAN-13 / Code 128, `src/lib/labels.js` lays out an A4 sticker sheet of 24 at 70 × 37 mm, 8 big labels of 105 × 74 mm on plain A4 paper to cut out, or one per page on a 50 × 30 / 40 × 30 mm label printer). No database step.
-5. **Block a bad batch** (damaged / recalled / on hold): built 5 Dec on branch `block-batch` (`034`).
-6. Later: customer returns, importing sales from other tills, long-range reports.
+5. ~~**Block a bad batch**~~ (damaged / recalled / on hold): done 5 Dec (`034`, PR #72).
+6. **Customer returns**: built 7 Dec on branch `customer-returns` (`035`).
+7. Later: importing sales from other tills, long-range reports.
 
 **Housekeeping:**
-- **Close 027's old `adjust_stock` (13 arguments) and `receive_pack` (10 arguments)** to the app, once every device shows the Supplier box on the Scan page. Revoke, don't drop: 031 calls them. This becomes `035` or later (places took `032`/`033`, blocked batches `034`), with 029's 11-argument `receive_order_line`. Ask the owner first, and check the live level read-only.
+- **Close 027's old `adjust_stock` (13 arguments) and `receive_pack` (10 arguments)** to the app, once every device shows the Supplier box on the Scan page. Revoke, don't drop: 031 calls them. This becomes `036` or later (places took `032`/`033`, blocked batches `034`, returns `035`), with 029's 11-argument `receive_order_line`. Ask the owner first, and check the live level read-only.
 - **The "Workers Builds: rapidepi" check fails on every PR** (it passes on `master` after a merge and doesn't affect the live sites). Worth finding out why.
 - **Receipt width:** revisit once the owner has a receipt printer (they first wanted the full 58 / 80 mm).
 

@@ -22,7 +22,7 @@ function load() {
   } catch {}
   if (!d || !d.shops) d = { shops: [], settings: {} };
   // Data saved before expiry tracking and the till existed lacks these lists.
-  for (const k of ["items", "orders", "order_lines", "movements", "lots", "ulots", "sales", "sale_lines", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers"]) d[k] ||= [];
+  for (const k of ["items", "orders", "order_lines", "movements", "lots", "ulots", "sales", "sale_lines", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers", "returns"]) d[k] ||= [];
   // As 032 does: every shop has a site "Main".
   for (const s of d.shops) if (!d.locations.some((l) => l.shop_id == s.id)) d.locations.push(apply.mainSite(s.id));
   // As 029 does: an order of one product becomes an order with one line.
@@ -126,6 +126,7 @@ export async function reload() {
     .sort(byNewest);
   const shown = new Set(state.sales.map((x) => x.id));
   state.saleLines = mine(db.sale_lines).filter((l) => shown.has(l.sale_id));
+  state.returns = mine(db.returns).filter((r) => shown.has(r.sale_id)).sort(byNewest);
   state.packs = mine(db.packs);
   // Boxes still waiting to be counted, and the last 30 days' deliveries.
   state.packReceipts = mine(db.pack_receipts).filter((r) => r.size == null || new Date(r.created_at) >= since);
@@ -412,6 +413,28 @@ export async function voidSale(id, reason) {
   await commit();
 }
 
+// A customer return (035): owners and managers. lines: [{ item_id, qty, restock }].
+export async function returnSale(id, { lines, method, reason }) {
+  writable();
+  if (state.role == "cashier") fail("err.noPerm");
+  const r = checkReason("return", reason),
+    sale = db.sales.find((x) => x.id == id && x.shop_id == shopId()) || fail("err.saleNotFound"),
+    before = JSON.stringify(db);
+  try {
+    const refund = apply.returnSale(db, { ...ctx(), reason: r.code, reasonText: r.text }, {
+      client_id: crypto.randomUUID(),
+      sale_client_id: sale.client_id,
+      lines,
+      method,
+    });
+    await commit();
+    return refund;
+  } catch (e) {
+    db = JSON.parse(before);
+    throw e;
+  }
+}
+
 // ---------- settings / danger zone ----------
 
 export async function setSetting(k, v) {
@@ -431,6 +454,7 @@ export async function eraseAll() {
   db.ulots = db.ulots.filter(keep);
   db.sales = db.sales.filter(keep);
   db.sale_lines = db.sale_lines.filter(keep);
+  db.returns = db.returns.filter(keep);
   db.packs = db.packs.filter(keep);
   db.pack_receipts = db.pack_receipts.filter(keep);
   db.customers = db.customers.filter(keep);
