@@ -100,9 +100,11 @@ const CASHIER_ACTS = new Set([
   ...["posAdd", "posInc", "posDec", "posDel", "posCut", "posClear", "posMethod", "posQrBig", "posQuick"],
   ...["posCharge", "posReceipt", "posPrint", "rcptPaper", "posCam", "closeDlg"],
   ...["invBatches", "quickScan", "scanView", "camOn", "camOff", "syncNow", "retryFailed"],
+  // scanning goods onto the list to be checked (036), when the shop does that
+  "readDate",
   ...["switchShop", "registerTill", "signOut", "lang", "theme", "install", "top"],
 ]);
-const CASHIER_INPUTS = new Set(["search", "pos", "lang", "invFilter", "invSort", "scanMode", "manualScan"]);
+const CASHIER_INPUTS = new Set(["search", "pos", "lang", "invFilter", "invSort", "scanMode", "manualScan", "scanUnit", "scanExpiry", "scanBatch", "scanParty"]);
 const allowed = (set, k) => !cashierUi() || set.has(k);
 // The settings screen is the cashier's "Account".
 const navKey = (k) => (k == "sys" && cashierUi() ? "acct" : k);
@@ -1419,6 +1421,8 @@ const A = {
   // customer returns (035): owners and managers
   posReturnFind: () => till.returnFind(),
   posReturn: (el) => till.returnIt(el.dataset.id),
+  // deliveries waiting to be checked (036): owners and managers
+  deliveryApprove: (el) => scanner.approveIt(el.dataset.id),
   // The till reads one aimed code at a time, so a barcode in the background
   // is never rung up by mistake.
   posCam: () => (scanner.active() ? scanner.cam(false) : scanner.cam(true, till.addCode, { single: true })),

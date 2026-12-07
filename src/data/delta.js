@@ -19,6 +19,7 @@ const LISTS = {
   places: "item_places",
   transfers: "transfers",
   returns: "returns",
+  waiting: "deliveries_waiting",
 };
 const DAY = 864e5;
 const t = (x) => new Date(x).getTime();
@@ -39,6 +40,7 @@ const SORT = {
   places: (a, b) => String(a.id).localeCompare(String(b.id)),
   transfers: newest,
   returns: newest,
+  waiting: newest,
 };
 
 // Rows by id: changed ones replace or join, deleted ones leave.
@@ -69,6 +71,7 @@ export function mergeChanges(server, ch, now = Date.now()) {
   out.saleLines = out.saleLines.filter(recent);
   out.transfers = out.transfers.filter(recent);
   out.returns = out.returns.filter(recent);
+  out.waiting = out.waiting.filter((w) => w.status == "waiting" || recent(w));
   out.packReceipts = out.packReceipts.filter((r) => r.size == null || recent(r));
 
   if (ch.settings) out.settings = ch.settings;

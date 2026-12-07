@@ -4,7 +4,7 @@ import { isOwner, cashierUi, photoSrc } from "../data/store.js";
 import { waitingBoxes } from "../data/fields.js";
 import { status, undatedBatches } from "../lib/expiry.js";
 import { SIGN } from "../lib/rates.js";
-import { unplaced } from "../data/apply.js";
+import { unplaced, waitingQty } from "../data/apply.js";
 import { blockTag, blockBtns } from "./exp.js";
 import { usesPlaces } from "../scanner.js";
 
@@ -153,7 +153,8 @@ export function rows(s) {
             }`
           : "";
     const pic = photoSrc(i),
-      name = `${E(i.name)} <span class="tag ${kind}">${t("kind." + kind)}</span>${packs ? "<br>" + packs : ""}${lines}${placed}`;
+      wq = waitingQty({ waiting: s.waiting }, i.id),
+      name = `${E(i.name)} <span class="tag ${kind}">${t("kind." + kind)}</span>${wq ? ` <span class="tag warn">${t("dlv.tag", { n: num(wq) })}</span>` : ""}${packs ? "<br>" + packs : ""}${lines}${placed}`;
     const cost =
       fmt(i.cost) +
       (i.cost_currency && i.cost_currency != "LAK" ? `<br><small class="mut">${SIGN[i.cost_currency]}${num(i.cost_orig)}</small>` : "");

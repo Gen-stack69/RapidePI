@@ -1727,6 +1727,32 @@ await ok("the receipt and the Sales report show returns", async () => {
   eq(kept?.[1], 27000, "sales after refunds");
 });
 
+// ---------- deliveries checked before stock (= 036) ----------
+await ok("a delivery waits on the list, then the good part goes into stock (= 036)", async () => {
+  const shopId = "s",
+    ctx = { shopId, at: new Date().toISOString(), userId: "u1" },
+    d = {
+      items: [{ id: "y", shop_id: shopId, sku: "YOG", name: "Yogurt", qty: 0, cost: 3000, min_qty: 0 }],
+      packs: [], lots: [], ulots: [], movements: [], sales: [], sale_lines: [], waiting: [], orders: [], locations: [],
+      settings: { [shopId]: {} },
+    };
+  const w = AP.holdDelivery(d, ctx, { client_id: "h1", item_id: "y", qty: 24, expiry: "2099-03-01", batch: "Y1", party: "Dairy Co", unit_cost: 2000 });
+  eq(w.status, "waiting", "on the list");
+  eq(AP.holdDelivery(d, ctx, { client_id: "h1", item_id: "y", qty: 24 }), null, "sent twice: once");
+  eq(`${d.items[0].qty}|${AP.waitingQty(d, "y")}|${d.lots.length}`, "0|24|0", "not in stock");
+  eq(errKey(() => AP.holdDelivery(d, ctx, { client_id: "h2", item_id: "y", qty: 0 })), "err.qtyPositive", "a quantity");
+  eq(errKey(() => AP.approveDelivery(d, ctx, { client_id: "h1", good: 25 })), "err.deliveryGood", "never more than arrived");
+  eq(errKey(() => AP.approveDelivery(d, ctx, { client_id: "h1", good: 22 })), "err.needReason", "fewer needs a reason");
+  AP.approveDelivery(d, { ...ctx, reason: "damaged" }, { client_id: "h1", good: 22 });
+  eq(`${d.items[0].qty}|${AP.waitingQty(d, "y")}|${d.lots.map((l) => l.expiry + ":" + l.batch + "=" + l.qty).join()}`, "22|0|2099-03-01:Y1=22", "22 in");
+  const m = d.movements.at(-1);
+  eq(`${m.note}/${m.qty}/${m.party}/${m.unit_cost}/${m.reason_code}`, "scan/22/Dairy Co/2000/null", "as a scan-in, at its cost");
+  eq(d.items[0].cost, 2000, "cost averaged in (nothing on hand before)");
+  eq(`${w.status}/${w.good}/${w.reason}`, "done/22/damaged", "entry");
+  AP.approveDelivery(d, { ...ctx, reason: "damaged" }, { client_id: "h1", good: 22 });
+  eq(d.items[0].qty, 22, "approved twice: once");
+});
+
 // ---- barcode labels ----
 const BC = await import("../src/lib/barcode.js");
 const LB = await import("../src/lib/labels.js");
