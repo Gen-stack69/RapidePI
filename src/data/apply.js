@@ -6,7 +6,7 @@
 // It mirrors the database functions in supabase/migrations, so the screen
 // shows what the server will end up with.
 //
-// db: { items, packs, pack_receipts, customers, lots, ulots, movements, sales, sale_lines, returns, orders, item_places, transfers, settings }, where
+// db: { items, packs, pack_receipts, customers, lots, ulots, movements, sales, sale_lines, returns, waiting, orders, item_places, transfers, settings }, where
 // lots are the dated batches and ulots the no-date ones (019: a delivery with a batch no. but no date),
 // settings maps shop id → { auto_reorder, vat_rate, ... }. Lists are changed in place.
 // ctx: { shopId, userId, at (ISO time it happened), short (may go below zero),
@@ -672,6 +672,82 @@ export function returnSale(db, ctx, a) {
     sum += refund;
   }
   return sum;
+}
+
+// ---------- deliveries waiting to be checked (036) ----------
+const W = (db) => (db.waiting ||= []);
+/** Units of a product on the list, not yet checked (not in stock). */
+export const waitingQty = (db, itemId) =>
+  W(db).filter((w) => w.item_id == itemId && w.status == "waiting").reduce((a, w) => a + +w.qty, 0);
+/** hold_delivery(): a = { client_id, item_id, qty, expiry, batch, unit_cost,
+ * cost_currency, cost_orig, cost_rate, party, location }. No stock changes. */
+/** Returns the new entry (none when it was sent before). */
+export function holdDelivery(db, ctx, a) {
+  if (W(db).some((w) => w.client_id == a.client_id)) return null; // sent twice
+  const it = db.items.find((i) => i.id == a.item_id && i.shop_id == ctx.shopId) || fail("err.itemNotFound"),
+    qty = +a.qty;
+  if (!(qty > 0 && qty < 1e12)) fail("err.qtyPositive");
+  const w = {
+    id: uid(),
+    shop_id: it.shop_id,
+    client_id: a.client_id,
+    item_id: it.id,
+    qty,
+    expiry: a.expiry || null,
+    batch: String(a.batch || "").trim().slice(0, 120) || null,
+    unit_cost: a.unit_cost ?? null,
+    cost_currency: a.cost_currency ?? null,
+    cost_orig: a.cost_orig ?? null,
+    cost_rate: a.cost_rate ?? null,
+    party: String(a.party || "").trim().slice(0, 200),
+    location_id: a.location || null,
+    status: "waiting",
+    good: null,
+    reason: null,
+    reason_text: null,
+    created_by: ctx.userId ?? null,
+    created_at: at(ctx),
+  };
+  W(db).unshift(w);
+  return w;
+}
+/** approve_delivery(): a = { client_id, good }, with ctx.reason / reasonText
+ * when fewer are good than arrived. The good ones go into stock as a scan-in. */
+export function approveDelivery(db, ctx, a) {
+  const w = W(db).find((x) => x.client_id == a.client_id) || fail("err.deliveryNotFound");
+  if (w.status == "done") return; // sent twice, or checked on another device
+  const good = +a.good;
+  if (!(good >= 0 && good <= +w.qty)) fail("err.deliveryGood", { n: +w.qty });
+  if (good < +w.qty && (!ctx.reason || (ctx.reason == "other" && !String(ctx.reasonText || "").trim()))) fail("err.needReason");
+  if (good > 0) {
+    stockMove(
+      db,
+      {
+        ...ctx,
+        reason: null,
+        reasonText: null,
+        unitCost: w.unit_cost,
+        costCurrency: w.cost_currency,
+        costOrig: w.cost_orig,
+        costRate: w.cost_rate,
+        party: w.party,
+        location: L(db).some((l) => l.id == w.location_id && !l.retired_at) ? w.location_id : null,
+      },
+      w.item_id,
+      good,
+      "scan",
+      w.expiry,
+    );
+    if (w.batch) setBatch(db, w.item_id, w.expiry, w.batch, true);
+  }
+  Object.assign(w, {
+    status: "done",
+    good,
+    reason: good < +w.qty ? ctx.reason : null,
+    reason_text: good < +w.qty && ctx.reason == "other" ? String(ctx.reasonText || "").trim() : null,
+    checked_by: ctx.userId ?? null,
+    checked_at: new Date().toISOString(),
+  });
 }
 
 /** receive_pack(): boxes of a pack arrive. With a count, boxes x size go into

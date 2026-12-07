@@ -194,7 +194,9 @@ function prices(s) {
     s.settings.vat_rate ?? 10,
   )}"${own}></label><p class="mut">${t("sys.vatNote")}</p><label class="chk mt"><input type="checkbox" data-input="setting" data-key="sell_expired"${
     s.settings.sell_expired ? " checked" : ""
-  }${own}> ${t("sys.sellExpired")}</label><p class="mut">${t("sys.sellExpiredNote")}</p></div>`;
+  }${own}> ${t("sys.sellExpired")}</label><p class="mut">${t("sys.sellExpiredNote")}</p><label class="chk mt"><input type="checkbox" data-input="setting" data-key="check_deliveries"${
+    s.settings.check_deliveries ? " checked" : ""
+  }${own}> ${t("dlv.setting")}</label><p class="mut">${t("dlv.settingNote")}</p></div>`;
 }
 
 // The shop's exchange rates, kip per 1 baht / dollar / yuan,

@@ -13,7 +13,7 @@ const KEY = "rapidewms.local";
 const uid = () => crypto.randomUUID();
 const nowIso = () => new Date().toISOString();
 
-const SETTINGS = { sell_expired: false, low_alert: true, auto_reorder: false, vat_rate: 10, expiry_days: 30, rates: {}, pay_qr: null, pay_qr_amount: true };
+const SETTINGS = { check_deliveries: false, sell_expired: false, low_alert: true, auto_reorder: false, vat_rate: 10, expiry_days: 30, rates: {}, pay_qr: null, pay_qr_amount: true };
 let db = load();
 function load() {
   let d = null;
@@ -22,7 +22,7 @@ function load() {
   } catch {}
   if (!d || !d.shops) d = { shops: [], settings: {} };
   // Data saved before expiry tracking and the till existed lacks these lists.
-  for (const k of ["items", "orders", "order_lines", "movements", "lots", "ulots", "sales", "sale_lines", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers", "returns"]) d[k] ||= [];
+  for (const k of ["items", "orders", "order_lines", "movements", "lots", "ulots", "sales", "sale_lines", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers", "returns", "waiting"]) d[k] ||= [];
   // As 032 does: every shop has a site "Main".
   for (const s of d.shops) if (!d.locations.some((l) => l.shop_id == s.id)) d.locations.push(apply.mainSite(s.id));
   // As 029 does: an order of one product becomes an order with one line.
@@ -127,6 +127,9 @@ export async function reload() {
   const shown = new Set(state.sales.map((x) => x.id));
   state.saleLines = mine(db.sale_lines).filter((l) => shown.has(l.sale_id));
   state.returns = mine(db.returns).filter((r) => shown.has(r.sale_id)).sort(byNewest);
+  state.waiting = mine(db.waiting)
+    .filter((w) => w.status == "waiting" || new Date(w.created_at) >= since)
+    .sort(byNewest);
   state.packs = mine(db.packs);
   // Boxes still waiting to be counted, and the last 30 days' deliveries.
   state.packReceipts = mine(db.pack_receipts).filter((r) => r.size == null || new Date(r.created_at) >= since);
@@ -455,6 +458,7 @@ export async function eraseAll() {
   db.sales = db.sales.filter(keep);
   db.sale_lines = db.sale_lines.filter(keep);
   db.returns = db.returns.filter(keep);
+  db.waiting = db.waiting.filter(keep);
   db.packs = db.packs.filter(keep);
   db.pack_receipts = db.pack_receipts.filter(keep);
   db.customers = db.customers.filter(keep);
@@ -504,6 +508,41 @@ export async function deletePack(id) {
   await commit();
 }
 /** Boxes of a pack arrive (mirrors receive_pack). */
+// ---------- deliveries waiting to be checked (mirror 036) ----------
+// Anyone may put goods on the list (a cashier's keep no cost or place).
+export async function holdDelivery(itemId, qty, expiry = null, batch = "", cost = null, party = "", location = null) {
+  writable();
+  const cashier = state.role == "cashier",
+    c = cashier ? null : deliveryCost(cost);
+  if (c) ownerOnly();
+  apply.holdDelivery(db, ctx(), {
+    client_id: crypto.randomUUID(),
+    item_id: itemId,
+    qty,
+    expiry,
+    batch,
+    party,
+    location: cashier ? null : placeOf(location),
+    ...(c || {}),
+  });
+  await commit();
+}
+/** Owners and managers: good of the delivery go into stock, the rest are turned away. */
+export async function approveDelivery(clientId, good, reason = null) {
+  writable();
+  if (state.role == "cashier") fail("err.noPerm");
+  const w = db.waiting.find((x) => x.client_id == clientId && x.shop_id == shopId()) || fail("err.deliveryNotFound"),
+    r = +good < +w.qty ? checkReason("check", reason) : null,
+    before = JSON.stringify(db);
+  try {
+    apply.approveDelivery(db, { ...ctx(), reason: r?.code, reasonText: r?.text }, { client_id: clientId, good });
+    await commit();
+  } catch (e) {
+    db = JSON.parse(before);
+    throw e;
+  }
+}
+
 export async function receivePack(packId, boxes, expiry = null, cost = null, party = "", location = null) {
   writable();
   apply.receivePack(db, { ...ctx(), party, location: placeOf(location), ...costCtx(cost) }, packId, boxes, expiry);

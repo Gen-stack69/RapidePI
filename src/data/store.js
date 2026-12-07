@@ -24,6 +24,8 @@ export const {
   createSale,
   voidSale,
   returnSale,
+  holdDelivery,
+  approveDelivery,
   importItems,
   createOrder,
   receiveLine,

@@ -1,4 +1,4 @@
-import { $, E, num, toast, form, dateText, expiryNote, checkExpiry, batchField } from "./lib/util.js";
+import { $, E, num, toast, form, dateText, expiryNote, checkExpiry, batchField, reasonFields, reasonOf, dt } from "./lib/util.js";
 import { t, errText } from "./i18n/index.js";
 import * as store from "./data/store.js";
 import { state, cashierUi } from "./data/store.js";
@@ -8,6 +8,49 @@ import * as count from "./lib/count.js";
 import { heldIn } from "./data/apply.js";
 
 let expFor = null; // the product the date in the scanner's expiry box was entered for
+
+/** The shop checks deliveries before they go into stock (036): goods scanned
+ * in wait on a list, and anyone in the shop (cashiers too) may scan them in. */
+export const checkOn = () => !!state.settings?.check_deliveries;
+
+/** An owner or manager checks a delivery on the list: how many are good
+ * (those go into stock), and why the rest were turned away. */
+export async function approveIt(cid) {
+  const w = state.waiting.find((x) => x.client_id == cid && x.status == "waiting");
+  if (!w) return;
+  const it = state.items.find((i) => i.id == w.item_id),
+    qty = +w.qty;
+  let good = qty;
+  const f = await form(
+    t("dlv.approveTitle", { name: it?.name || "?" }),
+    [{ k: "good", label: t("dlv.good"), type: "number", value: qty, hint: t("dlv.goodHint", { n: num(qty) }) }, ...reasonFields("check")],
+    t("dlv.approve"),
+    E(
+      t("dlv.approveNote", {
+        n: num(qty),
+        date: dt(w.created_at),
+        party: w.party || "—",
+      }),
+    ),
+    async (v) => {
+      good = +v.good;
+      if (String(v.good).trim() === "" || !(good >= 0 && good <= qty)) return t("err.deliveryGood", { n: num(qty) });
+      let r = null;
+      if (good < qty) {
+        const why = reasonOf(v);
+        if (why.why) return why.why;
+        r = why;
+      }
+      await store.approveDelivery(cid, good, r);
+      return "";
+    },
+    (fm) => {
+      const g = +fm.elements.good.value;
+      return fm.elements.good.value !== "" && g >= 0 && g < qty ? t("dlv.rejectLive", { n: num(qty - g) }) : "";
+    },
+  );
+  if (f) toast(t("dlv.done", { n: num(good), bad: num(qty - good), name: it?.name || "" }));
+}
 
 export const active = camera.active;
 
@@ -208,8 +251,9 @@ async function pickPack(it, pack, code, every = false) {
 
 async function handle(c, format) {
   const { item: it, pack: scannedPack, code, expiry: printed } = lookupCode(state.items, c, state.packs),
-    // A cashier only looks up, whatever the page says.
-    m = cashierUi() ? "look" : $("#mode").value,
+    // A cashier only looks up, whatever the page says, or scans goods onto
+    // the list to be checked when the shop checks deliveries (036).
+    m = cashierUi() ? (checkOn() && $("#mode")?.value == "in" ? "in" : "look") : $("#mode").value,
     n = Math.max(1, +$("#sq").value || 1);
   // A QR that is no product is usually a link or a payment slip: show it, don't offer to add it.
   if (!it && camera.isQr(format))
@@ -320,6 +364,15 @@ async function handle(c, format) {
     const party = $("#sparty")?.value.trim() || "",
       // The place it goes into or comes from (032), kept for the next scans.
       loc = usesPlaces() ? scanUi.place || null : null;
+    // Checked first (036): onto the list, not into stock. Boxes with no
+    // count yet still go through receivePack, which adds no stock anyway.
+    if (m == "in" && checkOn() && !(pack && pack.size == null)) {
+      const q = n * (pack ? +pack.size : 1);
+      await store.holdDelivery(it.id, q, expiry, batch, cost, party, loc);
+      return log(
+        `${kindTag(format)}${packTag}<span class="warn">${t("dlv.held", { name: E(it.name), sku: E(it.sku), q })}</span>${expTag(expiry)}${batch ? ` <span class="tag">${E(batch)}</span>` : ""}`,
+      );
+    }
     if (pack && m == "in") await store.receivePack(pack.id, n, expiry, cost, party, loc);
     else await store.adjust(it.id, (m == "in" ? 1 : -1) * n * (pack ? +pack.size : 1), "scan", expiry, null, cost, party, loc);
     if (batch) await store.setLotBatch(it.id, expiry, batch);

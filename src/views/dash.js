@@ -199,6 +199,12 @@ function activity(s) {
 }
 
 // Blocked batches (034): still in stock, never sold, so nobody forgets them.
+// Deliveries waiting to be checked (036).
+function checkLine(s) {
+  const W = (s.waiting || []).filter((w) => w.status == "waiting");
+  return W.length ? `<div class="card"><a href="#scan" class="warn"><b>${tn("dlv.dash", W.length)}</b></a></div>` : "";
+}
+
 function blockedLine(s) {
   const B = [...s.lots, ...(s.ulots || [])].filter((l) => l.blocked_at);
   return B.length
@@ -235,7 +241,7 @@ export default function dash(s) {
     ),
     tile("inv", "t-val", SIGN[ui.cur], t("dash.value"), fmtIn(val, ui.cur), t("dash.value.more", { retail: fmtIn(retail, ui.cur), n: num(units) })),
   ].join("")}</div>
-${blockedLine(s)}
+${checkLine(s)}${blockedLine(s)}
 ${checks(s)}
 ${waiting(s)}
 <div class="charts">${salesChart(s)}${flowChart(s)}</div>

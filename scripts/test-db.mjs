@@ -2280,5 +2280,81 @@ await ok("devices download returns", async () => {
 await ok("a member of another shop sees no returns", async () =>
   eq((await one(B, "select count(*) n from returns")).n, 0, "rows"));
 
+// ---------- 036: check deliveries before they go into stock ----------
+console.log("\nCheck deliveries (036)");
+await applyMigration(db, "036_check_deliveries.sql");
+const wItem = (await one(R1, "insert into items (shop_id, sku, name, price, kind, cost) values ($1, 'WT-1', 'Yogurt', 8000, 'consumable', 3000) returning id", [shopR])).id;
+const hold = (user, cid, qty, { expiry = "2099-03-01", batch = "Y1", cost = null, party = "Dairy Co" } = {}) =>
+  as(user, "select hold_delivery($1, $2::numeric, $3::date, $4::text, $5::numeric, null::text, null::numeric, null::numeric, $6::text, null::uuid, $7::text, null::timestamptz)", [
+    wItem, qty, expiry, batch, cost, party, cid,
+  ]);
+const approve = (user, cid, good, reason = null, text = null) =>
+  as(user, "select approve_delivery($1, $2::text, $3::numeric, $4::text, $5::text)", [shopR, cid, good, reason, text]);
+const wRow = (cid) => one(R1, "select status, good::numeric::text g, reason, checked_by, unit_cost::numeric::text c, created_by from deliveries_waiting where client_id = $1", [cid]);
+await ok("the setting is off by default and the owner can turn it on", async () => {
+  eq((await one(R1, "select check_deliveries c from settings where shop_id = $1", [shopR])).c, false, "default");
+  await as(R1, "update settings set check_deliveries = true where shop_id = $1", [shopR]);
+  eq((await one(R1, "select check_deliveries c from settings where shop_id = $1", [shopR])).c, true, "on");
+});
+await ok("a cashier scans 24 onto the list: no stock yet, no cost kept", async () => {
+  await hold(R2, "wt-hold-0001", 24, { cost: 2500 });
+  await hold(R2, "wt-hold-0001", 24, { cost: 2500 }); // sent twice
+  eq(await stockOf(wItem), 0, "stock");
+  eq((await one(R1, "select count(*) n from deliveries_waiting where item_id = $1", [wItem])).n, 1, "one row");
+  const r = await wRow("wt-hold-0001");
+  eq(`${r.status}/${r.c}/${r.created_by}`, `waiting/null/${R2}`, "row");
+});
+await rejects("another shop cannot put goods on this shop's list", () => hold(B, "wt-hold-0002", 5));
+await rejects("anonymous cannot put goods on the list", () => hold(null, "wt-hold-0002", 5));
+await rejects("a list entry needs a quantity above zero", () => hold(R1, "wt-hold-0002", 0));
+await rejects("a cashier cannot approve", () => approve(R2, "wt-hold-0001", 24));
+await rejects("approving fewer than arrived needs a reason", () => approve(R1, "wt-hold-0001", 22));
+await rejects("never more good than arrived", () => approve(R1, "wt-hold-0001", 25));
+await ok("a manager approves 22 good, 2 damaged: 22 go into stock with their date and batch", async () => {
+  await approve(R3, "wt-hold-0001", 22, "damaged");
+  eq(await stockOf(wItem), 22, "stock");
+  eq((await one(R1, "select batch, qty::numeric::text q from lots where item_id = $1 and expiry = '2099-03-01'", [wItem])).batch, "Y1", "batch");
+  const m = await one(R1, "select note, qty::numeric::text q, party, created_by from movements where item_id = $1 and type = 'in'", [wItem]);
+  eq(`${m.note}/${m.q}/${m.party}/${m.created_by}`, `scan/22/Dairy Co/${R3}`, "movement");
+  const r = await wRow("wt-hold-0001");
+  eq(`${r.status}/${r.g}/${r.reason}/${r.checked_by}`, `done/22/damaged/${R3}`, "row");
+});
+await ok("approved twice, it goes in once", async () => {
+  await approve(R1, "wt-hold-0001", 22, "damaged");
+  eq(await stockOf(wItem), 22, "stock");
+});
+await ok("the owner's delivery keeps its cost, which the approval averages in", async () => {
+  await hold(R1, "wt-hold-0003", 10, { cost: 2000, batch: null, expiry: "2099-04-01" });
+  eq((await wRow("wt-hold-0003")).c, "2000", "kept");
+  await approve(R1, "wt-hold-0003", 10);
+  eq(await stockOf(wItem), 32, "stock");
+  eq((await wRow("wt-hold-0003")).reason, null, "all good: no reason");
+});
+await ok("all rejected: nothing goes into stock", async () => {
+  await hold(R1, "wt-hold-0004", 6);
+  await approve(R1, "wt-hold-0004", 0, "other", "smelled off");
+  eq(await stockOf(wItem), 32, "stock");
+  eq((await one(R1, "select reason_text from deliveries_waiting where client_id = 'wt-hold-0004'")).reason_text, "smelled off", "why");
+});
+await ok("what the app queues (remote.js SEND) names exactly the functions' arguments", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/data/remote.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const send = src.slice(src.indexOf("const SEND = {"), src.indexOf("\n};", src.indexOf("const SEND = {")));
+  for (const [op, fn] of [["hold", "hold_delivery"], ["approve", "approve_delivery"]]) {
+    const m = new RegExp(String.raw`\n  ${op}: \(r, a\) =>\s*rpc\("${fn}", \{([\s\S]*?)\}\)`).exec(send);
+    if (!m) throw new Error(`SEND.${op} not found`);
+    const keys = [...m[1].matchAll(/(p_\w+):/g)].map((x) => x[1]);
+    if (m[1].includes("...reasonParams(a)")) keys.push("p_reason", "p_reason_text");
+    if (m[1].includes("...costParams(a)")) keys.push("p_unit_cost", "p_cost_currency", "p_cost_orig", "p_cost_rate");
+    const args = (await one(R1, "select proargnames from pg_proc where proname = $1", [fn])).proargnames;
+    eq(keys.sort().join(","), [...args].sort().join(","), fn);
+  }
+});
+await ok("devices download the list", async () => {
+  const c = (await one(R1, "select sync_changes($1, now() - interval '1 hour') c", [shopR])).c;
+  eq(c.deliveries_waiting.filter((x) => x.item_id == wItem).length, 3, "rows");
+});
+await ok("a member of another shop sees nothing on the list", async () =>
+  eq((await one(B, "select count(*) n from deliveries_waiting")).n, 0, "rows"));
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

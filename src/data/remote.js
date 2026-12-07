@@ -61,6 +61,11 @@ function friendly(e) {
   if (/not on this sale/i.test(m)) return err("err.returnNotOnSale");
   if (/nothing to return/i.test(m)) return err("err.returnNothing");
   if (/can take a return/i.test(m)) return err("err.noPerm");
+  // 036
+  if (/can approve a delivery/i.test(m)) return err("err.noPerm");
+  if (/delivery not found/i.test(m)) return err("err.deliveryNotFound");
+  const goodN = /good must be between 0 and (\S+)/i.exec(m);
+  if (goodN) return err("err.deliveryGood", { n: +goodN[1] });
   const imp = /import: (.+)$/im.exec(m);
   if (imp) return err("err.importSales", { why: imp[1] });
   if (/items_shop_sku_uidx|duplicate key/i.test(m)) return err("err.dupSku");
@@ -155,7 +160,7 @@ function watch() {
   const filter = `shop_id=eq.${state.shop.id}`;
   let down = false;
   channel = sb.channel("shop-" + state.shop.id);
-  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers", "returns"])
+  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers", "returns", "deliveries_waiting"])
     channel.on("postgres_changes", { event: "*", schema: "public", table, filter }, () => {
       if (table == "members") return loadPeople().then(emit, () => {});
       clearTimeout(reloadTimer);
@@ -223,7 +228,7 @@ export async function reload() {
   // The server's clock before reading: later changes are fetched from here
   // (refresh).
   const clock = await rpc("sync_changes", { p_shop: id, p_since: null });
-  const [items, orders, orderLines, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts, locations, places, transfers, returns] =
+  const [items, orders, orderLines, movements, settings, shop, lots, sales, saleLines, tills, packs, customers, packReceipts, locations, places, transfers, returns, waiting] =
     await Promise.all([
     all(() => sel("items").order("sku")),
     // created_at alone is not unique, so id breaks ties and keeps paging stable.
@@ -251,6 +256,8 @@ export async function reload() {
     all(() => sel("transfers").gte("created_at", since).order("created_at", { ascending: false }).order("id"), CAP.movements),
     // Customer returns (035): the last 30 days, like sales.
     all(() => sel("returns").gte("created_at", since).order("created_at", { ascending: false }).order("id"), CAP.saleLines),
+    // Deliveries waiting to be checked (036): all still waiting, and 30 days of checked ones.
+    all(() => sel("deliveries_waiting").or(`status.eq.waiting,created_at.gte."${since}"`).order("created_at", { ascending: false }).order("id")),
   ]);
   server = {
     items: items.rows,
@@ -271,6 +278,7 @@ export async function reload() {
     places: places.rows,
     transfers: transfers.rows,
     returns: returns.rows,
+    waiting: waiting.rows,
     settings: settings || state.settings,
     truncated: [items, orders, orderLines, movements, sales, saleLines, transfers, returns].some((r) => r.rows.length < r.total),
     cursor: clock?.now || null,
@@ -613,6 +621,33 @@ export async function voidSale(id, reason) {
   await queued("void", { sale_client_id: s.client_id, reason: r.code, reason_text: r.text });
 }
 
+// ---------- deliveries waiting to be checked (036) ----------
+// Anyone may put goods on the list (a cashier's keep no cost or place).
+export function holdDelivery(itemId, qty, expiry = null, batch = "", cost = null, party = "", location = null) {
+  const cashier = state.role == "cashier",
+    a = {
+      client_id: crypto.randomUUID(),
+      item_id: itemId,
+      qty: +qty,
+      expiry: expiry || null,
+      batch: String(batch || "").trim(),
+      party: partyOf(party),
+      location: cashier ? null : placeOf(location),
+      ...(cashier ? {} : costArg(cost)),
+    };
+  if (!(a.qty > 0 && a.qty < 1e12)) fail("err.qtyPositive");
+  return queued("hold", a);
+}
+/** Owners and managers: good of the delivery go into stock, the rest are turned away. */
+export function approveDelivery(clientId, good, reason = null) {
+  if (state.role == "cashier") fail("err.noPerm");
+  const w = state.waiting.find((x) => x.client_id == clientId) || fail("err.deliveryNotFound");
+  if (w.status == "done") return;
+  if (!(+good >= 0 && +good <= +w.qty)) fail("err.deliveryGood", { n: +w.qty });
+  const r = +good < +w.qty ? checkReason("check", reason) : null;
+  return queued("approve", { client_id: clientId, item_id: w.item_id, good: +good, ...(r ? { reason: r.code, reason_text: r.text } : {}) });
+}
+
 // A customer return (035): owners and managers. lines: [{ item_id, qty, restock }].
 // Checked on a copy first, so a refusal shows at once, even offline.
 export async function returnSale(id, { lines, method, reason }) {
@@ -702,6 +737,25 @@ const SEND = {
       p_at: r.at,
     }),
   close: (r, a) => rpc("close_order", { p_order: a.order_id }),
+  hold: (r, a) =>
+    rpc("hold_delivery", {
+      p_item: a.item_id,
+      p_qty: a.qty,
+      p_expiry: a.expiry ?? null,
+      p_batch: a.batch || null,
+      ...costParams(a),
+      p_party: a.party ?? "",
+      p_location: a.location ?? null,
+      p_client_id: a.client_id,
+      p_at: r.at,
+    }),
+  approve: (r, a) =>
+    rpc("approve_delivery", {
+      p_shop: r.shop,
+      p_client_id: a.client_id,
+      p_good: a.good,
+      ...reasonParams(a),
+    }),
   return: (r, a) =>
     rpc("return_sale", {
       p_shop: r.shop,
@@ -783,6 +837,11 @@ function applyRecord(db, r) {
     if (r.op == "writeoffBatch") apply.writeOffBatch(db, ctx, a);
     if (r.op == "close") apply.closeOrder(db, ctx, a.order_id);
     if (r.op == "return") apply.returnSale(db, ctx, a);
+    if (r.op == "hold") {
+      const w = apply.holdDelivery(db, ctx, a);
+      if (w) w.pending = true; // not on the server yet
+    }
+    if (r.op == "approve") apply.approveDelivery(db, ctx, a);
   } catch {
     // The product is gone from this copy, say. The server decides when it's sent.
   }
@@ -811,6 +870,7 @@ async function rebuild() {
     places: s.places || [],
     transfers: s.transfers || [],
     returns: s.returns || [],
+    waiting: s.waiting || [],
     shop: s.shop,
     truncated: s.truncated,
   });
@@ -827,6 +887,7 @@ async function rebuild() {
       sales: state.sales,
       sale_lines: state.saleLines,
       returns: state.returns,
+      waiting: state.waiting,
       orders: state.orders,
       order_lines: state.orderLines,
       locations: state.locations,
@@ -841,6 +902,7 @@ async function rebuild() {
   state.movements.sort(newest);
   state.transfers.sort(newest);
   state.returns.sort(newest);
+  state.waiting.sort(newest);
   state.lots.sort((a, b) => (a.expiry < b.expiry ? -1 : 1));
   state.pending = queue.length;
   state.failed = await Q.failed(state.shop.id);
