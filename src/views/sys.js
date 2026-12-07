@@ -4,32 +4,6 @@ import { isOwner, configured, myTill, canWrite, cashierUi, CASHIER_URL } from ".
 
 // owner, staff (shown as Manager) or cashier (021).
 const roleName = (r) => t(r == "owner" ? "role.owner" : r == "cashier" ? "role.cashier" : "role.staff");
-import { describe, tillQr, qrSvg } from "../lib/payqr.js";
-import { SIGN, shopRates, internetKipPer } from "../lib/rates.js";
-
-// Owner only: the shop's bank QR, which the till shows for transfer payments.
-// Staff never see this card, so they can't point payments at another account
-// (the database refuses that too).
-function payQr(s) {
-  if (!isOwner()) return "";
-  const qr = s.settings.pay_qr;
-  if (!qr)
-    return `<div class="card"><h3>${t("sys.payQr")}</h3><p class="mut">${t("sys.payQrNote")}</p><div class="row mt"><button class="g" data-act="payQrSet">${t(
-      "sys.payQrAdd",
-    )}</button></div></div>`;
-  const d = describe(qr),
-    on = s.settings.pay_qr_amount !== false,
-    sample = tillQr(qr, 1000, on);
-  return `<div class="card"><h3>${t("sys.payQr")}</h3><div class="payqr-set"><div class="payqr sm">${qrSvg(sample.text)}</div><div><p>${
-    d.merchant ? `<b>${E(d.merchant)}</b>` : t("sys.payQrSaved")
-  }</p><p class="mut">${t(d.amountable ? "sys.payQrAmountable" : "sys.payQrStatic")}</p>${
-    d.amountable
-      ? `<label class="chk mt"><input type="checkbox" data-input="setting" data-key="pay_qr_amount"${on ? " checked" : ""}> ${t("sys.payQrPutAmount")}</label>`
-      : ""
-  }</div></div><p class="mut mt">${t("sys.payQrTest")}</p><div class="row mt"><button class="g" data-act="payQrSet">${t(
-    "sys.payQrChange",
-  )}</button><button class="g" data-act="payQrDel">${t("sys.payQrDel")}</button></div></div>`;
-}
 
 // The other shops this account is in (an owner with two branches, a cashier
 // in two shops, a Rapide admin with a test shop): open one in a tap, or
@@ -186,40 +160,6 @@ function staff(s) {
   )}</button></div></div>`;
 }
 
-// VAT inside the shelf price. Exchange rates are not set here: costs in
-// another currency and the dashboard use today's internet rate (rates.js).
-function prices(s) {
-  const own = !isOwner() ? " disabled" : "";
-  return `<div class="card"><h3>${t("sys.prices")}</h3><label class="mt">${t("sys.vatRate")}<input type="number" min="0" max="100" step="any" data-input="setting" data-key="vat_rate" data-num="1" value="${E(
-    s.settings.vat_rate ?? 10,
-  )}"${own}></label><p class="mut">${t("sys.vatNote")}</p><label class="chk mt"><input type="checkbox" data-input="setting" data-key="sell_expired"${
-    s.settings.sell_expired ? " checked" : ""
-  }${own}> ${t("sys.sellExpired")}</label><p class="mut">${t("sys.sellExpiredNote")}</p><label class="chk mt"><input type="checkbox" data-input="setting" data-key="check_deliveries"${
-    s.settings.check_deliveries ? " checked" : ""
-  }${own}> ${t("dlv.setting")}</label><p class="mut">${t("dlv.settingNote")}</p></div>`;
-}
-
-// The shop's exchange rates, kip per 1 baht / dollar / yuan,
-// which costs in another currency, deliveries and the dashboard use. Empty:
-// today's internet rate (shown as the placeholder). The owner's to change.
-function rates() {
-  const own = !isOwner() ? " disabled" : "",
-    r = shopRates(),
-    old = r.at && (Date.now() - new Date(r.at + "T00:00:00")) / 864e5 > 7;
-  return `<div class="card"><h3>${t("sys.rates")}</h3><p class="mut">${t("sys.ratesNote")}</p><div class="row mt">${["THB", "USD", "CNY"]
-    .map(
-      (c) =>
-        `<label style="flex:1 1 140px">${SIGN[c]} 1 ${c} = ₭<input type="number" min="0" step="any" inputmode="decimal" id="rate_${c}" value="${E(
-          r[c] || "",
-        )}" placeholder="${E(String(internetKipPer(c)))}"${own}></label>`,
-    )
-    .join("")}</div><label class="mt">${t("sys.ratesAt")}<input type="date" id="rate_at" value="${E(r.at || "")}"${own}></label>${
-    old ? `<p class="warn">${t("sys.ratesOld")}</p>` : ""
-  }<p class="mut">${t("sys.ratesEmpty")}</p><div class="row mt">${
-    own ? "" : `<button class="b" data-act="saveRates">${t("btn.save")}</button>`
-  }</div></div>`;
-}
-
 export default function sys(s) {
   const until = new Date(s.shop.plan_until),
     days = Math.ceil((until - Date.now()) / 864e5),
@@ -237,7 +177,8 @@ export default function sys(s) {
       : `<p class="mut mt">${t("sys.localNote")}</p>`
   }${otherShops(s)}</div>${
     // Cashier mode: the shop, this device's till and the language; nothing else.
-    cashierUi() ? `${tills(s)}${langCard()}` : `${billing(s)}${prices(s)}${rates()}${payQr(s)}${places(s)}${staff(s)}${tills(s)}${langCard()}
+    // Everyone else finds the language and the shop's switches on Settings.
+    cashierUi() ? `${tills(s)}${langCard()}` : `${billing(s)}<div class="card"><p class="mut">${t("set.movedHere")} <a href="#settings">${t("nav.settings")} →</a></p></div>${places(s)}${staff(s)}${tills(s)}
 <div class="card"><h3>${t("sys.backup")}</h3><div class="row mt"><button class="g" data-act="zip">${t(
     "sys.zip",
   )}</button><label class="g">${t(

@@ -7,7 +7,7 @@ import { t } from "../i18n/index.js";
 
 const THEME = "rapidewms.theme";
 const sysLight = matchMedia("(prefers-color-scheme: light)");
-const themeNow = () => document.documentElement.dataset.theme || (sysLight.matches ? "light" : "dark");
+export const themeNow = () => document.documentElement.dataset.theme || (sysLight.matches ? "light" : "dark");
 
 /** Bring every ☀/☾ button on screen (and the browser's bar colour) up to date. */
 export function showTheme() {
@@ -21,11 +21,12 @@ export function showTheme() {
   document.querySelector('meta[name="theme-color"]').content = light ? "#f7f5fc" : "#07050f";
 }
 
-export function switchTheme() {
-  const next = themeNow() == "light" ? "dark" : "light";
-  document.documentElement.dataset.theme = next;
+export const switchTheme = () => setTheme(themeNow() == "light" ? "dark" : "light");
+/** "light" or "dark", remembered on this device (Settings, or the ☀/☾ button). */
+export function setTheme(v) {
+  document.documentElement.dataset.theme = v == "dark" ? "dark" : "light";
   try {
-    localStorage.setItem(THEME, next);
+    localStorage.setItem(THEME, document.documentElement.dataset.theme);
   } catch {}
   showTheme();
 }

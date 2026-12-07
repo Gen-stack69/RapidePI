@@ -87,7 +87,7 @@ const cutShort = (l) => {
 
 // Expired stock (025): how many units of a product are still in date, and
 // whether this sale would need some of the expired ones. Off by default:
-// the shop can allow it in Shop & backup (settings.sell_expired).
+// the shop can allow it in Settings (settings.sell_expired).
 const inDate = (it) => Math.max(+it.qty - expiredQty(state, it.id), 0);
 const needsExpired = (it, n, lines) =>
   (expiredQty(state, it.id) > 0 && n > inDate(it)) ||
