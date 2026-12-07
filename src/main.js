@@ -11,6 +11,7 @@ import { $, E, toast, form, pickPhoto, checkExpiry, slashDate, dateText, fmt, nu
 import { t, tn, errText, setLang, other, applyStatic, fDateTime, fTime } from "./i18n/index.js";
 import { readTable, guessKind, guessColumns, build, KINDS } from "./lib/importer.js";
 import { exportSet, exportZip, exportOrder, printHtml } from "./lib/export.js";
+import { repRange, setRepRange } from "./lib/range.js";
 import { labelSheet, copies, LAYOUTS, MAX_LABELS, PER_SHEET } from "./lib/labels.js";
 import { bars } from "./lib/barcode.js";
 import { toCome } from "./lib/report.js";
@@ -1762,6 +1763,11 @@ const INPUT = {
     $("#expl").innerHTML = expLists(state);
   },
   conv,
+  // The Export page's From / To (kept on this device), then the page again
+  repRange(el) {
+    setRepRange({ ...repRange(), [el.dataset.k]: el.value });
+    render(true);
+  },
   // Checkboxes and number boxes (data-num).
   async setting(el) {
     const k = el.dataset.key;
@@ -1882,7 +1888,7 @@ document.addEventListener("change", (ev) => {
   const k = ev.target.dataset?.input;
   if (k && !allowed(CASHIER_INPUTS, k)) return;
   if (
-    ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "scanCur", "scanPlace", "countSet", "dashCur", "ordType", "ordCur"].includes(k) ||
+    ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "scanCur", "scanPlace", "countSet", "dashCur", "ordType", "ordCur", "repRange"].includes(k) ||
     (k == "conv" && ev.target.tagName == "SELECT")
   )
     run(INPUT[k], ev.target);

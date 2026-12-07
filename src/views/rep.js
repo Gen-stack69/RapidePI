@@ -1,6 +1,7 @@
 import { E, dateText } from "../lib/util.js";
 import { t, locale, fDateTime } from "../i18n/index.js";
 import { SETS } from "../lib/export.js";
+import { DATED, repRange } from "../lib/range.js";
 import { usesPlaces } from "../scanner.js";
 
 import { CUR, kipPer, fetchRates, rateInfo } from "../lib/rates.js";
@@ -35,10 +36,20 @@ export default function rep(s) {
   // The set keys stay English: they index sets() in lib/export.js.
   const val = s.items.reduce((a, i) => a + i.qty * i.cost, 0);
   // Stock by place (033): once the shop has places besides its first site.
-  return `<div class="card"><h3>${t("rep.export")}</h3>${SETS.filter((k) => k != "Places" || usesPlaces())
+  // From / To for sales, movements and orders, within the 30 days this device keeps.
+  const r = repRange(),
+    day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`,
+    today = day(new Date()),
+    first = day(new Date(Date.now() - 30 * 864e5)),
+    box = (k, v) =>
+      `<label>${t("rep." + k)}<input type="date" data-input="repRange" data-k="${k}" value="${E(v)}" min="${first}" max="${today}"></label>`;
+  return `<div class="card"><h3>${t("rep.export")}</h3><div class="row mt">${box("from", r.from)}${box("to", r.to)}</div><p class="mut">${t(
+    "rep.rangeNote",
+    { sets: DATED.map((k) => t("rep.set." + k)).join(", ") },
+  )}</p>${SETS.filter((k) => k != "Places" || usesPlaces())
     .map(
       (k) =>
-        `<div class="row mt"><b style="flex:1 1 120px">${t("rep.set." + k)}</b>${["pdf", "print", "xlsx", "csv"]
+        `<div class="row mt"><b style="flex:1 1 120px">${t("rep.set." + k)}${DATED.includes(k) && (r.from || r.to) ? ` <small class="mut">📅</small>` : ""}</b>${["pdf", "print", "xlsx", "csv"]
           .map(
             (f) =>
               `<button class="g" data-act="export" data-set="${k}" data-fmt="${f}">${{ pdf: "PDF", print: t("rep.print"), xlsx: "Excel", csv: "CSV" }[f]}</button>`,

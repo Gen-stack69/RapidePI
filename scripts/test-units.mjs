@@ -1753,6 +1753,55 @@ await ok("a delivery waits on the list, then the good part goes into stock (= 03
   eq(d.items[0].qty, 22, "approved twice: once");
 });
 
+// ---------- the movement report: one table per kind, and the Export page's dates ----------
+await ok("each stock change lands in the table of its kind, delivery checks too", async () => {
+  const RG = await import("../src/lib/range.js");
+  const { kinds } = await import("../src/lib/report.js");
+  const shopId = "s",
+    now = new Date(),
+    iso = (d) => new Date(now.getTime() - d * 864e5).toISOString(),
+    ctx = (d) => ({ shopId, at: iso(d), userId: "u1" }),
+    d = {
+      items: [{ id: "c", shop_id: shopId, sku: "COKE", name: "Coke", qty: 0, price: 8000, cost: 5000, min_qty: 0, unit: "can" }],
+      packs: [], lots: [], ulots: [], movements: [], sales: [], sale_lines: [], returns: [], waiting: [], orders: [], locations: [],
+      settings: { [shopId]: {} },
+    };
+  AP.stockMove(d, { ...ctx(5), party: "Lao Drinks" }, "c", 20, "scan", "2099-01-01");
+  AP.holdDelivery(d, ctx(4), { client_id: "h1", item_id: "c", qty: 6 });
+  AP.approveDelivery(d, { ...ctx(4), reason: "damaged" }, { client_id: "h1", good: 5 });
+  d.waiting[0].checked_at = d.movements.at(-1).created_at; // checked as it went in
+  AP.sale(d, ctx(3), { id: "x1", client_id: "x1", lines: [{ item_id: "c", qty: 4 }], paid: 1e9, receipt_no: 1 });
+  AP.returnSale(d, { ...ctx(3), reason: "changed_mind" }, { client_id: "r1", sale_client_id: "x1", lines: [{ item_id: "c", qty: 1, restock: true }] });
+  AP.stockMove(d, { ...ctx(2), party: "Branch 2" }, "c", -3, "scan");
+  AP.stockMove(d, { ...ctx(2), reason: "damaged" }, "c", -1, "manual");
+  AP.stockMove(d, { ...ctx(1), reason: "count" }, "c", -2, "count");
+  const st = { items: d.items, movements: d.movements, sales: d.sales, saleLines: d.sale_lines, returns: d.returns, waiting: d.waiting, shop: { name: "Shop" } };
+  const R = report(st, "Movements");
+  eq(
+    R.tables.map((x) => x.title).join(" | "),
+    "Summary by product | Stock received (from suppliers) | Received after checking (approved) | Customer returns put back on the shelf | Sold at the till | Shipped out (to customers / branches) | Written off (damaged, expired, lost…) | Stock count corrections | Deliveries checked (approved / turned away / still waiting)",
+    "tables",
+  );
+  const sold = R.tables.find((x) => x.title == "Sold at the till");
+  eq(sold.groups[0].rows[0][2], "1", "the sold table names the receipt");
+  const chk = R.tables.at(-1).groups[0].rows[0];
+  eq(`${chk[4]}/${chk[5]}/${chk[6]}/${chk[8]}`, "6/5/1/Part approved", "check row");
+  eq(R.summary.find((x) => x[0] == "Units received")[1], 20, "received");
+  eq(R.summary.find((x) => x[0] == "Deliveries checked: units turned away")[1], 1, "turned away");
+  const k = kinds(st);
+  eq(st.movements.map((m) => k.of(m)).join(","), "received,approved,sold,returned,shipped,writtenOff,counted", "kinds");
+  // export.js loads fonts, which Node cannot import: check its source instead.
+  const src = fs.readFileSync(new URL("../src/lib/export.js", import.meta.url), "utf8");
+  eq(src.includes('"Party", "Place", "Kind", "Expiry", "Batch", "Receipt"]'), true, "CSV columns appended");
+  eq(src.includes("Delivery checked: approved") && src.includes("Delivery checked: turned away"), true, "delivery check rows");
+  // only the last 2 days
+  const day = (x) => x.toISOString().slice(0, 10),
+    two = RG.inRange(st, { from: day(new Date(now.getTime() - 2 * 864e5)), to: day(now) });
+  eq(two.movements.length, 3, "movements in range");
+  eq(two.sales.length + two.waiting.length, 0, "older sale and check left out");
+  eq(RG.inRange(st, {}) === st, true, "no dates: everything");
+});
+
 // ---- barcode labels ----
 const BC = await import("../src/lib/barcode.js");
 const LB = await import("../src/lib/labels.js");

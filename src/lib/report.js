@@ -43,6 +43,54 @@ const SIGN = {
 
 const col = (k, type = "s") => ({ h: t("rp.c." + k), type });
 
+// ---------- what kind of stock change a movement is ----------
+// The order the movement report shows them in.
+export const MOVE_KINDS = ["received", "approved", "returned", "voidBack", "sold", "shipped", "writtenOff", "counted", "other"];
+const IN_NOTES = new Set(["scan", "box", "box counted", "box count fixed", "order", "manual", "in", "import", "initial"]),
+  OUT_NOTES = new Set(["scan", "order", "manual", "out", "ship"]);
+/** kinds(s).of(m): the kind of a movement (MOVE_KINDS). Stock that came in
+ * when a delivery check (036) was approved is "approved": the approval's
+ * movement is a scan-in of that product, that many, at the time it was
+ * checked. kinds(s).returnOf(m): the customer return (035) a movement put
+ * back, with its sale. */
+export function kinds(s) {
+  const checked = (s.waiting || []).filter((w) => w.status == "done" && +w.good > 0),
+    used = new Set(),
+    approvedIds = new Set();
+  for (const m of s.movements || []) {
+    if (m.type != "in" || m.note != "scan") continue;
+    const w = checked.find(
+      (w) => !used.has(w) && w.item_id == m.item_id && +w.good == +m.qty && Math.abs(new Date(w.checked_at) - new Date(m.created_at)) < 120e3,
+    );
+    if (w) {
+      used.add(w);
+      approvedIds.add(m.id);
+    }
+  }
+  const sale = new Map((s.sales || []).map((x) => [x.id, x])),
+    returnOf = (m) => {
+      if (m.type != "in" || m.note != "return") return null;
+      const r = (s.returns || []).find(
+        (r) => r.item_id == m.item_id && r.restock && String(r.created_at) == String(m.created_at) && (r.expiry || null) == (m.expiry || null),
+      );
+      return r ? { ...r, sale: sale.get(r.sale_id) } : null;
+    };
+  const of = (m) => {
+    const note = String(m.note || "").toLowerCase();
+    if (m.reason_code == "count" || note == "count") return "counted";
+    if (m.type == "in") {
+      if (approvedIds.has(m.id)) return "approved";
+      if (note == "return") return "returned";
+      if (note == "void") return "voidBack";
+      return IN_NOTES.has(note) && !m.reason_code ? "received" : "other";
+    }
+    if (m.sale_id) return "sold";
+    if (m.reason_code || note == "written off" || note == "expired") return "writtenOff";
+    return OUT_NOTES.has(note) ? "shipped" : "other";
+  };
+  return { of, returnOf };
+}
+
 /** Why stock left (025): "Damaged", or "Other: fell off the van". */
 export const reasonLabel = (code, text) => (code ? t("reason." + code) + (text ? ": " + text : "") : "");
 /** Who did it: an email when this device knows it (the owner sees the
@@ -443,15 +491,18 @@ const BUILD = {
     };
   },
 
-  // Like a stock card: totals per product first, then every movement.
+  // Like a stock card: totals per product first, then one table per kind of stock change, each with its own totals: received,
+  // received after a delivery check (036), customer returns (035), cancelled
+  // sales, sold, shipped out, written off, count corrections, other; then the
+  // delivery checks themselves (approved / turned away / still waiting).
   Movements(s) {
     const bySku = new Map(s.items.map((i) => [i.sku, i])),
       list = [...s.movements].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))),
       inQ = (m) => (m.type == "in" ? Math.abs(+m.qty) : 0),
       outQ = (m) => (m.type == "in" ? 0 : Math.abs(+m.qty)),
       unitOf = (sku) => bySku.get(sku)?.unit || "",
-      units = list.map((m) => unitOf(m.sku)),
-      same = oneUnit(units);
+      same = oneUnit(list.map((m) => unitOf(m.sku))),
+      kind = kinds(s);
     const per = new Map();
     for (const m of list) {
       const r = per.get(m.sku) || { sku: m.sku, name: bySku.get(m.sku)?.name || "", in: 0, out: 0 };
@@ -461,46 +512,122 @@ const BUILD = {
     }
     const sumCols = [col("no", "c"), col("sku"), col("name"), col("unit", "c"), col("in", "n"), col("out", "n"), col("net", "n")],
       sumRows = number([...per.values()].sort(byName).map((r) => [r.sku, r.name, unitOf(r.sku), r.in, r.out, r.in - r.out]));
-    const detCols = [
-        col("no", "c"),
-        col("date", "c"),
-        col("sku"),
-        col("name"),
-        col("in", "n"),
-        col("out", "n"),
-        col("party"),
-        col("place"),
-        col("unitCost", "m"),
-        col("costOrig"),
-        col("note"),
-        col("reason"),
-        col("user"),
-      ],
-      detRows = number(
-        list.map((m) => [
-          dmyhm(m.created_at),
-          m.sku,
-          bySku.get(m.sku)?.name || "",
-          inQ(m) || "",
-          outQ(m) || "",
-          m.party || "",
-          placeCode(s, m.location_id),
-          m.unit_cost != null ? +m.unit_cost : "",
-          // "฿4 × 750": what was paid in another currency, and at what rate (027).
-          m.cost_currency ? `${{ THB: "฿", USD: "$", CNY: "¥" }[m.cost_currency] || m.cost_currency}${+m.cost_orig} × ${+m.cost_rate}` : "",
-          m.note || "",
-          reasonLabel(m.reason_code, m.reason_text),
-          whoOf(s, m.created_by),
-        ]),
-      );
-    const tot = (rows, cols, n) => totalRow(n, t("rp.total"), Object.fromEntries(cols.map((i) => [i, same ? sum(rows, i) : null])));
+    const tot = (rows, cols, n, one = same) => totalRow(n, t("rp.total"), Object.fromEntries(cols.map((i) => [i, one ? sum(rows, i) : null])));
+    // What each column shows, by its key.
+    const sale = new Map((s.sales || []).map((x) => [x.id, x])),
+      ret = kind.returnOf,
+      F = {
+        date: [col("date", "c"), (m) => dmyhm(m.created_at)],
+        sku: [col("sku"), (m) => m.sku],
+        name: [col("name"), (m) => bySku.get(m.sku)?.name || ""],
+        qty: [col("qty", "n"), (m) => Math.abs(+m.qty)],
+        in: [col("in", "n"), (m) => inQ(m) || ""],
+        out: [col("out", "n"), (m) => outQ(m) || ""],
+        unit: [col("unit", "c"), (m) => unitOf(m.sku)],
+        expiry: [col("expiry", "c"), (m) => dmy(m.expiry)],
+        batch: [col("batch"), (m) => m.batch || ""],
+        supplier: [col("supplier"), (m) => m.party || ""],
+        customer: [col("customer"), (m) => m.party || ""],
+        party: [col("party"), (m) => m.party || ""],
+        place: [col("place"), (m) => placeCode(s, m.location_id)],
+        unitCost: [col("unitCost", "m"), (m) => (m.unit_cost != null ? +m.unit_cost : "")],
+        // "฿4 × 750": what was paid in another currency, and at what rate (027).
+        costOrig: [col("costOrig"), (m) => (m.cost_currency ? `${{ THB: "฿", USD: "$", CNY: "¥" }[m.cost_currency] || m.cost_currency}${+m.cost_orig} × ${+m.cost_rate}` : "")],
+        receipt: [col("receipt", "c"), (m) => (m.sale_id && sale.get(m.sale_id) ? saleNo(sale.get(m.sale_id)) : ret(m)?.sale ? saleNo(ret(m).sale) : "")],
+        reason: [col("reason"), (m) => reasonLabel(m.reason_code, m.reason_text)],
+        note: [col("note"), (m) => m.note || ""],
+        user: [col("user"), (m) => whoOf(s, m.created_by)],
+      };
+    const LAYOUT = {
+      received: ["date", "sku", "name", "qty", "unit", "expiry", "batch", "supplier", "place", "unitCost", "costOrig", "user"],
+      approved: ["date", "sku", "name", "qty", "unit", "expiry", "batch", "supplier", "place", "unitCost", "costOrig", "user"],
+      returned: ["date", "receipt", "sku", "name", "qty", "unit", "expiry", "batch", "reason", "user"],
+      voidBack: ["date", "receipt", "sku", "name", "qty", "unit", "expiry", "batch", "user"],
+      sold: ["date", "receipt", "sku", "name", "qty", "unit", "expiry", "batch", "place", "user"],
+      shipped: ["date", "sku", "name", "qty", "unit", "expiry", "batch", "customer", "place", "user"],
+      writtenOff: ["date", "sku", "name", "qty", "unit", "expiry", "batch", "reason", "place", "user"],
+      counted: ["date", "sku", "name", "in", "out", "unit", "expiry", "batch", "place", "user"],
+      other: ["date", "sku", "name", "in", "out", "unit", "expiry", "batch", "party", "note", "reason", "user"],
+    };
+    const tables = [{ title: t("rp.byProduct"), cols: sumCols, groups: [{ title: "", rows: sumRows, total: tot(sumRows, [4, 5, 6], 7) }], grand: null }],
+      units = {};
+    for (const k of MOVE_KINDS) {
+      const mine = list.filter((m) => kind.of(m) == k);
+      units[k] = mine.reduce((a, m) => a + Math.abs(+m.qty), 0);
+      if (!mine.length) continue;
+      const keys = LAYOUT[k],
+        rows = number(mine.map((m) => keys.map((c) => F[c][1](m)))),
+        nums = keys.map((c, i) => (["qty", "in", "out"].includes(c) ? i + 1 : -1)).filter((i) => i > 0);
+      tables.push({
+        title: t("mk.title." + k),
+        cols: [col("no", "c"), ...keys.map((c) => F[c][0])],
+        groups: [{ title: "", rows, total: tot(rows, nums, keys.length + 1, oneUnit(mine.map((m) => unitOf(m.sku)))) }],
+        grand: null,
+      });
+    }
+    // The delivery checks (036): every delivery on the list in these dates.
+    const W = [...(s.waiting || [])].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))),
+      item = new Map(s.items.map((i) => [i.id, i]));
+    if (W.length) {
+      const chkCols = [
+          col("no", "c"),
+          col("scanned", "c"),
+          col("sku"),
+          col("name"),
+          col("arrived", "n"),
+          col("approved", "n"),
+          col("rejected", "n"),
+          col("unit", "c"),
+          col("status"),
+          col("reason"),
+          col("supplier"),
+          col("scannedBy"),
+          col("checkedBy"),
+          col("checkedOn", "c"),
+        ],
+        chkRows = number(
+          W.map((w) => {
+            const it = item.get(w.item_id),
+              done = w.status == "done";
+            return [
+              dmyhm(w.created_at),
+              it?.sku || "",
+              it?.name || "",
+              +w.qty,
+              done ? +w.good : "",
+              done ? +w.qty - +w.good : "",
+              it?.unit || "",
+              t(!done ? "mk.st.waiting" : +w.good == +w.qty ? "mk.st.approved" : +w.good ? "mk.st.part" : "mk.st.rejected"),
+              done && +w.good < +w.qty ? reasonLabel(w.reason, w.reason_text) : "",
+              w.party || "",
+              whoOf(s, w.created_by),
+              done ? whoOf(s, w.checked_by) : "",
+              done ? dmyhm(w.checked_at) : "",
+            ];
+          }),
+        );
+      tables.push({
+        title: t("mk.title.check"),
+        cols: chkCols,
+        groups: [{ title: "", rows: chkRows, total: tot(chkRows, [4, 5, 6], chkCols.length, oneUnit(W.map((w) => item.get(w.item_id)?.unit))) }],
+        grand: null,
+      });
+    }
+    const done = W.filter((w) => w.status == "done");
     return {
       period: list.length ? `${dmy(list[0].created_at)} – ${dmy(new Date())}` : "",
-      tables: [
-        { title: t("rp.byProduct"), cols: sumCols, groups: [{ title: "", rows: sumRows, total: tot(sumRows, [4, 5, 6], 7) }], grand: null },
-        { title: t("rp.detail"), cols: detCols, groups: [{ title: "", rows: detRows, total: tot(detRows, [4, 5], detCols.length) }], grand: null },
+      tables,
+      summary: [
+        [t("rp.s.moves"), list.length, "n"],
+        ...MOVE_KINDS.filter((k) => units[k]).map((k) => [t("mk.sum." + k), units[k], "n"]),
+        ...(W.length
+          ? [
+              [t("mk.sum.checkApproved"), done.reduce((a, w) => a + +w.good, 0), "n"],
+              [t("mk.sum.checkRejected"), done.reduce((a, w) => a + +w.qty - +w.good, 0), "n"],
+              [t("mk.sum.checkWaiting"), W.filter((w) => w.status == "waiting").reduce((a, w) => a + +w.qty, 0), "n"],
+            ]
+          : []),
       ],
-      summary: [[t("rp.s.moves"), list.length, "n"]],
     };
   },
 

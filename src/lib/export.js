@@ -4,8 +4,9 @@ import { $, E, download } from "./util.js";
 import { t, lang } from "../i18n/index.js";
 import { saleNo, unplaced } from "../data/apply.js";
 import { today as localToday } from "./expiry.js";
-import { report, orderReport, orderNo, linesOf, toCome, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf, placeCode, placeOrder } from "./report.js";
+import { report, orderReport, orderNo, linesOf, toCome, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf, placeCode, placeOrder, kinds, dmy } from "./report.js";
 import { xlsxBlob } from "./xlsxw.js";
+import { repRange, inRange, DATED } from "./range.js";
 import regularUrl from "../assets/fonts/pdf-regular.ttf?url";
 import boldUrl from "../assets/fonts/pdf-bold.ttf?url";
 
@@ -29,13 +30,29 @@ export const isoTime = (x) => {
 /** Kip to 2 decimals: a carton of 24 at ₭110,000 is ₭4,583.33 a unit, not 4583.333333 (#10). */
 export const money2 = (n) => Math.round((+n || 0) * 100) / 100;
 
+// The kind of each stock change, in the CSV's plain English (lib/report.js kinds()).
+const KIND_EN = {
+  received: "Received",
+  approved: "Received after check",
+  returned: "Customer return",
+  voidBack: "Sale cancelled",
+  sold: "Sold",
+  shipped: "Shipped out",
+  writtenOff: "Written off",
+  counted: "Count correction",
+  other: "Other",
+};
+
+const rangeText = ({ from, to }) => (from || to ? `${from ? dmy(from) : "…"} – ${to ? dmy(to) : dmy(new Date())}` : "");
+
 export const sets = (s) => {
   const bySku = new Map(s.items.map((i) => [i.id, i.sku])),
     sku = (id) => bySku.get(id) ?? "",
     byId = new Map(s.items.map((i) => [i.id, i])),
     next = new Map();
   for (const l of s.lots || []) if (!next.has(l.item_id)) next.set(l.item_id, l.expiry);
-  const sale = new Map((s.sales || []).map((x) => [x.id, x]));
+  const sale = new Map((s.sales || []).map((x) => [x.id, x])),
+    kind = kinds(s);
   return {
     Inventory: [
       [
@@ -156,7 +173,9 @@ export const sets = (s) => {
     Movements: [
       // User and Reason appended (025), Unit cost (026), never inserted.
       // Cost currency, Cost (original) and Rate (LAK) appended (027), Party (031), Place (033).
-      ["Date", "SKU", "Type", "Qty", "Note", "User", "Reason", "Unit cost (LAK)", "Cost currency", "Cost (original)", "Rate (LAK)", "Party", "Place"],
+      // Kind, Expiry, Batch and Receipt appended: what kind of change it was,
+      // in plain words; the deliveries checked (036) are rows too, at the end.
+      ["Date", "SKU", "Type", "Qty", "Note", "User", "Reason", "Unit cost (LAK)", "Cost currency", "Cost (original)", "Rate (LAK)", "Party", "Place", "Kind", "Expiry", "Batch", "Receipt"],
       ...s.movements.map((m) => [
         isoTime(m.created_at),
         m.sku,
@@ -171,7 +190,39 @@ export const sets = (s) => {
         m.cost_rate != null ? +m.cost_rate : "",
         m.party || "",
         placeCode(s, m.location_id),
+        KIND_EN[kind.of(m)],
+        m.expiry || "",
+        m.batch || "",
+        m.sale_id && sale.has(m.sale_id) ? saleNo(sale.get(m.sale_id)) : kind.returnOf(m)?.sale ? saleNo(kind.returnOf(m).sale) : "",
       ]),
+      // Each delivery checked (036): what arrived, how many were approved (Qty) and turned away.
+      ...(s.waiting || [])
+        .filter((w) => w.status == "done")
+        .flatMap((w) => {
+          const row = (q, kindText, why) => [
+            isoTime(w.checked_at),
+            sku(w.item_id),
+            "Check",
+            q,
+            `arrived ${+w.qty}, scanned ${isoTime(w.created_at)} by ${whoOf(s, w.created_by) || "?"}`,
+            whoOf(s, w.checked_by),
+            why,
+            w.unit_cost != null ? +w.unit_cost : "",
+            "",
+            "",
+            "",
+            w.party || "",
+            placeCode(s, w.location_id),
+            kindText,
+            w.expiry || "",
+            w.batch || "",
+            "",
+          ];
+          return [
+            ...(+w.good > 0 ? [row(+w.good, "Delivery checked: approved", "")] : []),
+            ...(+w.good < +w.qty ? [row(+w.qty - +w.good, "Delivery checked: turned away", reasonLabel(w.reason, w.reason_text))] : []),
+          ];
+        }),
     ],
     // Stock by place (033): one row per product and place, then what is in no place.
     Places: [
@@ -353,9 +404,6 @@ export const reportHtml = (R) => {
     .join("")}</div></div>`;
 };
 
-/** Print a set on paper (the print dialog can also save it as a PDF). */
-export const printSet = (s, k) => printReport(report(s, k));
-
 const printReport = (R) => printHtml(reportHtml(R));
 
 /** Print a page of HTML on its own (a report, barcode stickers). */
@@ -378,9 +426,14 @@ export async function printHtml(html) {
 }
 
 export async function exportSet(s, k, f) {
-  if (f == "print") return printSet(s, k);
+  // Sales, movements and orders for the dates picked on the Export page.
+  const range = DATED.includes(k) ? repRange() : {},
+    when = rangeText(range);
+  s = DATED.includes(k) ? inRange(s, range) : s;
   if (f == "csv") return download(new Blob(["﻿" + toCsv(sets(s)[k])], { type: "text/csv" }), fileName(s, k, "csv"));
   const R = report(s, k);
+  if (when) R.period = when;
+  if (f == "print") return printReport(R);
   if (f == "xlsx")
     return download(
       await xlsxBlob([reportSheet(R), dataSheet(sets(s)[k])], lang() == "lo" ? "Phetsarath OT" : "Calibri"),
