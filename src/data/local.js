@@ -297,6 +297,9 @@ export async function deleteItem(id) {
   db.pack_receipts = db.pack_receipts.filter((r) => r.item_id != id);
   db.item_places = db.item_places.filter((p) => p.item_id != id);
   db.transfers = db.transfers.filter((x) => x.item_id != id);
+  // as the database does (036, 035): its deliveries waiting go, returns keep the name
+  db.waiting = db.waiting.filter((w) => w.item_id != id);
+  db.returns.forEach((r) => r.item_id == id && (r.item_id = null));
   db.sale_lines.forEach((l) => l.item_id == id && (l.item_id = null)); // receipts keep the name
   db.movements.forEach((m) => m.item_id == id && (m.item_id = null)); // history keeps the SKU
   await commit();

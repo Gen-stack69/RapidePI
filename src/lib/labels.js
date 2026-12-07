@@ -37,5 +37,8 @@ export function labelSheet(labels, layout, skip = 0) {
   return `<div class="labels lab-${layout}">${pages.join("")}</div>`;
 }
 
-/** Each label n times (n rounded down; nothing for 0 or less). */
-export const copies = (list) => list.flatMap(([l, n]) => Array(Math.max(0, Math.floor(+n || 0))).fill(l));
+/** Each label n times (n rounded down; nothing for 0 or less). Never more
+ * than one past MAX_LABELS of one label, so a typo like 1e999 is "too many",
+ * not a crash. */
+export const copies = (list) =>
+  list.flatMap(([l, n]) => Array(Math.min(Math.max(0, Math.floor(+n || 0)), MAX_LABELS + 1)).fill(l));

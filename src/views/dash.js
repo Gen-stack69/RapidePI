@@ -4,7 +4,7 @@ import { t, tn, locale, lang } from "../i18n/index.js";
 import { status } from "../lib/expiry.js";
 import { dt } from "../lib/util.js";
 import { saleNo, moveFlow } from "../data/apply.js";
-import { reasonLabel, whoShort } from "../lib/report.js";
+import { reasonLabel, whoShort, kinds } from "../lib/report.js";
 import { errText } from "../i18n/index.js";
 import { isOwner } from "../data/store.js";
 import { waitingBoxes } from "../data/fields.js";
@@ -105,25 +105,32 @@ function week(sales, returns = []) {
 function salesChart(s) {
   const days = week(s.sales, s.returns),
     sum = days.reduce((a, x) => a + x.total, 0),
-    top = Math.max(...days.map((x) => x.total)),
-    // A round top line: 1, 2 or 5 times a power of ten.
-    p = 10 ** Math.floor(Math.log10(top || 1)),
-    max = top ? [1, 2, 5, 10].map((m) => m * p).find((m) => m >= top) : 1,
+    top = Math.max(0, ...days.map((x) => x.total)),
+    // A day's refunds (035) can be more than its sales: the chart then goes below zero.
+    low = Math.min(0, ...days.map((x) => x.total)),
+    // A round line: 1, 2 or 5 times a power of ten.
+    round = (v) => {
+      const p = 10 ** Math.floor(Math.log10(v));
+      return [1, 2, 5, 10].map((m) => m * p).find((m) => m >= v);
+    },
+    max = top ? round(top) : low ? 0 : 1,
+    min = low ? -round(-low) : 0,
     W = 360,
     H = 190,
     L = 40,
     B = 24,
     x = (j) => L + (j * (W - L - 18)) / 6,
-    y = (v) => 10 + (1 - v / max) * (H - B - 10),
+    y = (v) => 10 + (1 - (v - min) / (max - min)) * (H - B - 10),
     pts = days.map((d, j) => [x(j), y(d.total)]),
     line = pts.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(" "),
     wd = (d) => (lang() == "lo" ? LO_DAYS[d.getDay()] : d.toLocaleDateString("en", { weekday: "short" }));
-  const grid = [0, 0.5, 1]
+  // Lines at the bottom, middle and top, and at zero when the chart goes below it.
+  const grid = [...new Set([min, (min + max) / 2, max, 0])]
     .map(
-      (f) =>
-        `<line x1="${L}" x2="${W - 10}" y1="${y(max * f)}" y2="${y(max * f)}" class="gl"/><text x="${L - 8}" y="${
-          y(max * f) + 4
-        }" text-anchor="end">${top ? short(max * f) : f ? "" : "0"}</text>`,
+      (v) =>
+        `<line x1="${L}" x2="${W - 10}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${
+          top || low ? short(v) : v ? "" : "0"
+        }</text>`,
     )
     .join("");
   return `<div class="card"><h3>${t("dash.week")}<small>${fmtIn(sum, ui.cur)}</small></h3><svg class="line" viewBox="0 0 ${W} ${H}" role="img" aria-label="${E(
@@ -155,6 +162,10 @@ function flowChart(s) {
 // The latest sales and stock changes: a short record of what happened.
 // A sale's own stock lines are left out: the sale row stands for them.
 function activity(s) {
+  const kind = kinds(s),
+    sale = new Map(s.sales.map((x) => [x.id, x])),
+    refunds = new Map();
+  for (const r of s.returns || []) (refunds.get(r.client_id) || refunds.set(r.client_id, []).get(r.client_id)).push(r);
   const name = new Map(s.items.map((i) => [i.sku, i.name])),
     rows = [
       ...s.sales.map((x) => ({
@@ -168,17 +179,34 @@ function activity(s) {
         // the cashier, or who voided it
         who: whoShort(s, x.status == "void" ? x.voided_by : x.cashier),
       })),
+      // Stock changes in plain words, by kind (as the movement report). Sales and
+      // their voids are the receipts above; customer returns are the refunds below.
       ...s.movements
-        .filter((m) => !m.sale_id)
-        .map((m) => ({
-          at: m.created_at,
-          ic: m.type == "in" ? "▲" : "▼",
-          tone: m.type == "in" ? "t-val" : "t-warn",
-          what: t(m.type == "in" ? "act.in" : "act.out", { n: num(Math.abs(+m.qty)), name: E(name.get(m.sku) || m.sku || "") }),
-          // why it left (025), else the note it was logged with
-          amt: E(reasonLabel(m.reason_code, m.reason_text) || m.note || ""),
-          who: whoShort(s, m.created_by),
-        })),
+        .filter((m) => !m.sale_id && kind.of(m) != "returned")
+        .map((m) => {
+          const k = kind.of(m);
+          return {
+            at: m.created_at,
+            ic: m.type == "in" ? "▲" : "▼",
+            tone: m.type == "in" ? "t-val" : "t-warn",
+            what: t(k == "counted" ? (m.type == "in" ? "act.k.countIn" : "act.k.countOut") : k == "other" ? (m.type == "in" ? "act.in" : "act.out") : "act.k." + k, {
+              n: num(Math.abs(+m.qty)),
+              name: E(name.get(m.sku) || m.sku || ""),
+            }),
+            // why (025), else who it came from or went to (031); never the raw note
+            amt: E(reasonLabel(m.reason_code, m.reason_text) || m.party || ""),
+            who: whoShort(s, m.created_by),
+          };
+        }),
+      // Each customer return (035): the money given back, and for which receipt.
+      ...[...refunds.values()].map((list) => ({
+        at: list[0].created_at,
+        ic: "↩",
+        tone: "t-warn",
+        what: tn("act.refund", list.reduce((a, r) => a + +r.qty, 0), { no: E(sale.has(list[0].sale_id) ? saleNo(sale.get(list[0].sale_id)) : "…") }),
+        amt: "−" + fmtIn(list.reduce((a, r) => a + +r.refund, 0), ui.cur),
+        who: whoShort(s, list[0].created_by),
+      })),
     ]
       .filter((r) => r.at)
       .sort((a, b) => String(b.at).localeCompare(String(a.at)))

@@ -373,7 +373,8 @@ const lotLabel = (l) =>
     .join(" · ");
 /** Block the batches ids: one asks only why; several are ticked first (all,
  *  when they were found by their batch number). */
-async function blockLots(ids, tickAll = true) {
+// tick(lot): whether a batch comes ticked when several are offered.
+async function blockLots(ids, tick = () => true) {
   if (!needWrite()) return;
   const L = ids.map(lotById).filter(Boolean),
     name = (l) => state.items.find((i) => i.id == l.item_id)?.name || "?";
@@ -382,7 +383,7 @@ async function blockLots(ids, tickAll = true) {
   const f = await form(
     L.length == 1 ? t("blk.title", { name: name(L[0]) }) : t("blk.findTitle"),
     [
-      ...(L.length > 1 ? L.map((l) => ({ k: "l_" + l.id, label: `${name(l)} · ${lotLabel(l)}`, type: "checkbox", value: tickAll })) : []),
+      ...(L.length > 1 ? L.map((l) => ({ k: "l_" + l.id, label: `${name(l)} · ${lotLabel(l)}`, type: "checkbox", value: tick(l) })) : []),
       { k: "reason", label: t("blk.reason"), type: "select", value: "recalled", options: BLOCK_REASONS.map((r) => [r, t("blk.r." + r)]) },
       { k: "note", label: t("blk.note"), hint: t("blk.noteHint") },
     ],
@@ -1265,7 +1266,13 @@ const A = {
       }),
       L = byBatch.length ? byBatch : byItem;
     if (!L.length) return toast(t("blk.none", { q: f.q.trim() }), true);
-    await blockLots(L.map((l) => l.id), byBatch.length > 0);
+    // A recall names exact batch numbers: only those come ticked. A batch whose
+    // number merely contains what was typed (A10 for A1) is offered, unticked.
+    const exact = (l) => String(l.batch || "").toLowerCase().split(",").some((b) => b.trim() == q);
+    await blockLots(
+      L.map((l) => l.id),
+      byBatch.length ? exact : () => false,
+    );
   },
   // ---- offline work ----
   async syncNow() {

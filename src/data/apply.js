@@ -257,6 +257,10 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
       ok = ctx.short || !!ctx.reason,
       now = today();
     if (first && !ok && held.some((l) => l.expiry == first)) blockedFail(db, it);
+    // Refused before anything changes: more than the stock outside blocked
+    // batches would have to come from them (the database rolls back instead).
+    const heldQty = held.reduce((a, l) => a + +l.qty, 0);
+    if (!ok && heldQty > 0 && left > Math.max(+it.qty - heldQty, 0)) blockedFail(db, it);
     const take = (lot) => {
       const n = Math.min(+lot.qty, left);
       if (!n) return;
@@ -531,7 +535,6 @@ export function voidSale(db, ctx, s) {
 
 // ---------- customer returns (035: return_sale) ----------
 export const RETURN_DAYS = 7;
-export const RETURN_REASONS = ["changed_mind", "wrong_item", "damaged", "expired", "other"];
 const RT = (db) => (db.returns ||= []);
 /** Too late to bring back (more than 7 days after the sale). */
 export const returnLate = (sale, when = new Date().toISOString()) =>
@@ -560,7 +563,10 @@ export function returnable(db, sale) {
 /** The money given back for qty more units of one entry of returnable():
  * whole kip; the last units get what is left, so a product's refunds add up. */
 export const refundOf = (x, qty) =>
-  qty == x.left ? Math.max(Math.round(x.paid) - x.given, 0) : Math.round((x.paid * qty) / x.sold);
+  qty == x.left ? Math.max(kip(x.paid) - x.given, 0) : kip((x.paid * qty) / x.sold);
+// Whole kip, as round() in the database: halves away from zero. Rounded to 6
+// decimals first, so 9666.4999999 (a float's way of writing 9666.5) gives 9667.
+const kip = (v) => Math.round(+(+v).toFixed(6));
 
 /** return_sale(): a = { client_id, sale_client_id, lines: [{ item_id, qty,
  * restock }], method }, with ctx.reason / reasonText. Restocked units go back
@@ -615,7 +621,7 @@ export function returnSale(db, ctx, a) {
     // each part its share of the refund, rounded so the parts add up to it
     let done = 0;
     for (const p of parts) {
-      const share = Math.round((refund * (done + p.qty)) / qty) - Math.round((refund * done) / qty);
+      const share = kip((refund * (done + p.qty)) / qty) - kip((refund * done) / qty);
       done += p.qty;
       RT(db).unshift({
         id: uid(),

@@ -1802,6 +1802,46 @@ await ok("each stock change lands in the table of its kind, delivery checks too"
   eq(RG.inRange(st, {}) === st, true, "no dates: everything");
 });
 
+// ---------- bug hunt, round 1 ----------
+await ok("a refund given in the dates counts, even for a sale made before them", async () => {
+  const RG = await import("../src/lib/range.js");
+  const shopId = "s",
+    now = Date.now(),
+    iso = (d) => new Date(now - d * 864e5).toISOString(),
+    day = (d) => iso(d).slice(0, 10),
+    d = {
+      items: [{ id: "c", shop_id: shopId, sku: "C", name: "Coke", qty: 10, price: 10000, min_qty: 0 }],
+      packs: [], lots: [], ulots: [], movements: [], sales: [], sale_lines: [], returns: [], orders: [], settings: { s: {} },
+    };
+  AP.sale(d, { shopId, at: iso(5) }, { id: "old", client_id: "old", lines: [{ item_id: "c", qty: 2 }], paid: 1e9, receipt_no: 7 });
+  AP.sale(d, { shopId, at: iso(0) }, { id: "new", client_id: "new", lines: [{ item_id: "c", qty: 1 }], paid: 1e9, receipt_no: 8 });
+  AP.returnSale(d, { shopId, at: iso(0), reason: "changed_mind" }, { client_id: "r1", sale_client_id: "old", lines: [{ item_id: "c", qty: 1, restock: true }] });
+  const st = { items: d.items, sales: d.sales, saleLines: d.sale_lines, returns: d.returns, movements: d.movements, shop: { name: "S" } },
+    today = RG.inRange(st, { from: day(0), to: day(0) }),
+    R = report(today, "Sales");
+  eq(today.sales.length, 1, "only today's sale");
+  const list = R.tables.find((x) => x.title == "Customer returns");
+  eq(list?.groups[0].rows[0][2], "7", "the refund, with the old sale's receipt no.");
+  eq(R.summary.find((x) => x[0] == "Sales after refunds (₭)")[1], 0, "10,000 sold today less 10,000 given back today");
+  const M = report(today, "Movements");
+  eq(M.tables.find((x) => x.title == "Customer returns put back on the shelf").groups[0].rows[0][2], "7", "the movement report finds the receipt too");
+  eq(RG.inRange(st, { from: day(0), to: day(6) }).sales.length, 2, "From after To is swapped");
+});
+await ok("a refund is rounded as the database rounds (halves up, after a float's error)", async () => {
+  // 9666.499999999999 is how a float may hold 9666.5: the database gives 9667
+  eq(AP.refundOf({ paid: 9666.499999999999, sold: 1, left: 2, given: 0 }, 1), 9667, "half up");
+  eq(AP.refundOf({ paid: 29000, sold: 3, left: 3, given: 0 }, 1), 9667, "a third of 29,000");
+  eq(AP.refundOf({ paid: 29000, sold: 3, left: 1, given: 19334 }, 1), 9666, "the last one: what is left");
+});
+
+await ok("a refused change touches nothing (shipping into a blocked batch)", async () => {
+  const { d, ctx } = blockDb();
+  AP.blockLot(d, ctx, { item_id: "m", expiry: "2099-01-01", reason: "recalled" });
+  const before = JSON.stringify(d);
+  eq(errKey(() => AP.stockMove(d, ctx, "m", -10, "scan")), "err.blocked", "refused");
+  eq(JSON.stringify(d) == before, true, "no movement written, no batch emptied");
+});
+
 // ---- barcode labels ----
 const BC = await import("../src/lib/barcode.js");
 const LB = await import("../src/lib/labels.js");
@@ -1864,6 +1904,15 @@ await ok("sticker sheet: 24 per A4 page, used stickers skipped; one per page on 
   const one = LB.labelSheet(L.slice(0, 3), "l5030");
   eq(one.includes("lab-5030") && !one.includes("lpage"), true, "label printer layout");
   eq(LB.labelSheet([{ big: "ຂ້າວ", code: "ຂ້າວ" }], "l4030").includes("<svg"), false, "no barcode for Lao code");
+});
+
+// ---------- bug hunt, round 4 ----------
+await ok("a huge copy count is too many, not a crash; notes read as words", async () => {
+  const LB2 = await import("../src/lib/labels.js");
+  eq(LB2.copies([[{ big: "x", code: "1" }, "1e999"]]).length, LB2.MAX_LABELS + 1, "capped one past the most");
+  eq(LB2.copies([[{ big: "x", code: "1" }, "3"]]).length, 3, "3 stays 3");
+  const { noteText } = await import("../src/lib/report.js");
+  eq(`${noteText("scan")}|${noteText("box count fixed")}|${noteText("Fell off the van")}|${noteText(null)}`, "Scanned|Box count corrected|Fell off the van|", "notes");
 });
 
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
