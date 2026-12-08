@@ -11,7 +11,7 @@ import { $, E, toast, form, pickPhoto, checkExpiry, slashDate, dateText, fmt, nu
 import { t, tn, errText, setLang, other, applyStatic, fDateTime, fTime } from "./i18n/index.js";
 import { readTable, guessKind, guessColumns, build, KINDS } from "./lib/importer.js";
 import { exportSet, exportZip, exportOrder, printHtml } from "./lib/export.js";
-import { repRange, setRepRange } from "./lib/range.js";
+import { repRange, setRepRange, DATED, ordered, bounds, spanDays, needsHistory, MAX_DAYS } from "./lib/range.js";
 import { labelSheet, copies, LAYOUTS, MAX_LABELS, PER_SHEET } from "./lib/labels.js";
 import { bars } from "./lib/barcode.js";
 import { toCome } from "./lib/report.js";
@@ -1515,7 +1515,20 @@ const A = {
   },
   camOn: () => scanner.cam(true),
   camOff: () => scanner.cam(false),
-  export: (el) => exportSet(state, el.dataset.set, el.dataset.fmt),
+  // Dates older than this device keeps are downloaded for the export (the
+  // internet is needed); at most MAX_DAYS at once.
+  async export(el) {
+    const k = el.dataset.set,
+      r = ordered(repRange());
+    let s = state;
+    if (DATED.includes(k) && spanDays(r) > MAX_DAYS) fail("err.rangeLong", { n: MAX_DAYS });
+    if (DATED.includes(k) && needsHistory(r)) {
+      toast(t("rep.downloading"));
+      const { a, b } = bounds(r);
+      s = { ...state, ...(await store.history(a, Math.min(b, Date.now() + 864e5))) };
+    }
+    return exportSet(s, k, el.dataset.fmt);
+  },
   zip: () => exportZip(state),
   rates: () => refreshRates(),
   async saveRates() {

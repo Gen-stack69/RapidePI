@@ -2356,5 +2356,49 @@ await ok("devices download the list", async () => {
 await ok("a member of another shop sees nothing on the list", async () =>
   eq((await one(B, "select count(*) n from deliveries_waiting")).n, 0, "rows"));
 
+
+// ---------- 037: staff names for the reports, deliveries checked lately ----------
+console.log("\nStaff names, deliveries checked lately (037)");
+await db.exec(`update auth.users set email = 'owner@r.la' where id = '${R1}'; update auth.users set email = 'cash@r.la' where id = '${R2}'; update auth.users set email = 'boss2@r.la' where id = '${R3}'`);
+// someone who scanned a delivery and has left the shop since, before 037
+const G = "00000000-0000-0000-0000-0000000003c7";
+await db.exec(`insert into auth.users values ('${G}', 'gone@r.la'); insert into members values ('${shopR}', '${G}', 'cashier')`);
+await hold(G, "wt-gone-0001", 1);
+await db.exec(`delete from members where user_id = '${G}'`);
+await applyMigration(db, "037_staff_names.sql");
+const names = async (user, shop = shopR) => (await one(user, "select staff_names($1) n", [shop])).n;
+await ok("the owner and a manager get every name, with the role", async () => {
+  const o = await names(R1);
+  eq(o.filter((x) => !x.left_at).map((x) => x.email + ":" + x.role).sort().join(","), "boss2@r.la:staff,cash@r.la:cashier,owner@r.la:owner", "owner sees");
+  eq((await names(R3)).length, o.length, "manager sees the same");
+});
+await rejects("a cashier can't read the names", () => names(R2));
+await rejects("another shop can't read them", () => names(B));
+await rejects("nobody reads the table itself", () => as(R1, "select * from staff_names"));
+await ok("someone who leaves keeps their name, marked as left; coming back clears it", async () => {
+  await as(R1, "select remove_member($1, $2)", [shopR, R2]);
+  const g = (await names(R1)).find((x) => x.user_id == R2);
+  eq(g?.email, "cash@r.la", "name kept");
+  eq(!!g?.left_at, true, "left");
+  await db.exec(`insert into members values ('${shopR}', '${R2}', 'cashier')`);
+  eq((await names(R1)).find((x) => x.user_id == R2).left_at, null, "back");
+});
+await ok("a new shop's owner is named at once", async () => {
+  const s2 = (await one(R3, "select create_shop('Shop R3') id")).id;
+  eq((await names(R3, s2)).map((x) => x.email).join(), "boss2@r.la", "owner");
+});
+await ok("someone found only in the shop's records is named, marked as left", async () => {
+  const g = (await names(R1)).find((x) => x.user_id == G);
+  eq(g?.email + " " + !!g?.left_at, "gone@r.la true", "former");
+});
+await ok("a delivery scanned 40 days ago and checked now comes down to the other devices", async () => {
+  await hold(R1, "wt-old-0001", 2);
+  await db.exec("update deliveries_waiting set created_at = now() - interval '40 days' where client_id = 'wt-old-0001'");
+  const before = (await one(R1, "select now() - interval '1 second' t")).t;
+  await approve(R1, "wt-old-0001", 2);
+  const c = (await one(R1, "select sync_changes($1, $2) c", [shopR, before])).c;
+  eq(c.deliveries_waiting.filter((x) => x.client_id == "wt-old-0001").map((x) => x.status).join(), "done", "in the delta");
+});
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

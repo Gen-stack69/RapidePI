@@ -4,7 +4,7 @@ import { $, E, download } from "./util.js";
 import { t, lang } from "../i18n/index.js";
 import { saleNo, unplaced } from "../data/apply.js";
 import { today as localToday } from "./expiry.js";
-import { report, orderReport, orderNo, linesOf, toCome, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf, placeCode, placeOrder, kinds, dmy } from "./report.js";
+import { report, orderReport, orderNo, linesOf, toCome, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf, placeCode, placeOrder, kinds, dmy, staffWork } from "./report.js";
 import { xlsxBlob } from "./xlsxw.js";
 import { repRange, inRange, DATED, ordered } from "./range.js";
 import regularUrl from "../assets/fonts/pdf-regular.ttf?url";
@@ -15,7 +15,7 @@ import boldUrl from "../assets/fonts/pdf-bold.ttf?url";
 // for reading: they are laid out as a form (lib/report.js) in the app
 // language, and the Excel file carries the plain table too, on a sheet called
 // "Data" that the importer reads.
-export const SETS = ["Inventory", "Sales", "Expiry", "Orders", "Movements", "Places"];
+export const SETS = ["Inventory", "Sales", "Expiry", "Orders", "Movements", "Places", "Staff"];
 
 const p2 = (n) => String(n).padStart(2, "0");
 /** 2026-11-28 11:03:23, the shop's own clock: the same in every spreadsheet,
@@ -242,8 +242,39 @@ export const sets = (s) => {
         .filter(([, q]) => q > 0)
         .map(([i, q]) => ["(Not placed)", "", i.sku, i.name, q, i.unit || ""]),
     ],
+    Staff: staffCsv(s),
   };
 };
+
+// Staff activity: one row per person and day (one name lookup per person).
+function staffCsv(s) {
+  const known = new Map(),
+    name = (id) => (known.has(id) ? known.get(id) : known.set(id, whoOf(s, id)).get(id));
+  return [
+    ["Date", "Person", "Receipts", "Sales (LAK)", "Voids", "Returns", "Received", "Scanned for checking", "Checked", "Shipped out", "Written off", "Count corrections", "Other stock changes", "Moves between places", "Actions", "First", "Last"],
+    ...staffWork(s)
+      .sort((a, b) => a.day.localeCompare(b.day) || name(a.who).localeCompare(name(b.who)))
+      .map((r) => [
+        r.day,
+        name(r.who),
+        r.receipts,
+        r.sales,
+        r.voids,
+        r.returns,
+        r.received,
+        r.scanned,
+        r.checked,
+        r.shipped,
+        r.writtenOff,
+        r.counted,
+        r.other,
+        r.moves,
+        r.actions,
+        isoTime(r.first).slice(11),
+        isoTime(r.last).slice(11),
+      ]),
+  ];
+}
 
 // The PDF font: Phetsarath for Lao, DejaVu for Latin (scripts/make-pdf-font.py).
 let fontData = null;

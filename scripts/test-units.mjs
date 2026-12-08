@@ -914,7 +914,7 @@ console.log("Till single-scan aim box");
       st = {
         ...shop,
         user: { id: "o", email: "owner@example.com" },
-        people: { members: [{ user_id: "k", email: "noy@example.com" }] },
+        names: [{ user_id: "k", email: "noy@example.com", role: "cashier" }],
         sales: shop.sales.map((x) => ({ ...x, cashier: "k" })),
       },
       R = report(st, "Sales");
@@ -1913,6 +1913,77 @@ await ok("a huge copy count is too many, not a crash; notes read as words", asyn
   eq(LB2.copies([[{ big: "x", code: "1" }, "3"]]).length, 3, "3 stays 3");
   const { noteText } = await import("../src/lib/report.js");
   eq(`${noteText("scan")}|${noteText("box count fixed")}|${noteText("Fell off the van")}|${noteText(null)}`, "Scanned|Box count corrected|Fell off the van|", "notes");
+});
+
+// ---------- Staff activity, reports for older dates (8 Dec) ----------
+await ok("Staff activity: each action goes to the person who did it, once", async () => {
+  const RG = await import("../src/lib/range.js");
+  const { staffWork, whoOf, whoShort } = await import("../src/lib/report.js");
+  const shopId = "s",
+    now = new Date(),
+    iso = (d) => new Date(now.getTime() - d * 864e5).toISOString(),
+    ctx = (d, userId) => ({ shopId, at: iso(d), userId }),
+    d = {
+      items: [{ id: "c", shop_id: shopId, sku: "COKE", name: "Coke", qty: 0, price: 8000, cost: 5000, min_qty: 0, unit: "can" }],
+      packs: [], lots: [], ulots: [], movements: [], sales: [], sale_lines: [], returns: [], waiting: [], orders: [], locations: [],
+      settings: { [shopId]: {} },
+    };
+  AP.stockMove(d, ctx(5, "mgr"), "c", 20, "scan", "2099-01-01"); // mgr received
+  AP.holdDelivery(d, ctx(4, "cash"), { client_id: "h1", item_id: "c", qty: 6 }); // cash scanned for checking
+  AP.approveDelivery(d, { ...ctx(4, "mgr"), reason: "damaged" }, { client_id: "h1", good: 5 }); // mgr checked
+  d.waiting[0].checked_at = d.movements.at(-1).created_at;
+  AP.sale(d, ctx(3, "cash"), { id: "x1", client_id: "x1", lines: [{ item_id: "c", qty: 4 }], paid: 1e9, receipt_no: 1 });
+  AP.sale(d, ctx(3, "cash"), { id: "x2", client_id: "x2", lines: [{ item_id: "c", qty: 1 }], paid: 1e9, receipt_no: 2 });
+  AP.voidSale(d, { ...ctx(2, "mgr"), reason: "other" }, d.sales.find((x) => x.id == "x2")); // mgr voided cash's sale
+  AP.returnSale(d, { ...ctx(2, "cash"), reason: "changed_mind" }, { client_id: "r1", sale_client_id: "x1", lines: [{ item_id: "c", qty: 1, restock: true }] });
+  AP.stockMove(d, { ...ctx(1, "mgr"), reason: "count" }, "c", -2, "count");
+  const st = {
+    items: d.items, movements: d.movements, sales: d.sales, saleLines: d.sale_lines, returns: d.returns, waiting: d.waiting, transfers: [{ created_by: "mgr", created_at: iso(1) }],
+    shop: { name: "Shop" }, user: { id: "mgr", email: "boss@shop.la" }, role: "staff",
+    names: [{ user_id: "cash", email: "noy@shop.la", role: "cashier" }, { user_id: "gone", email: "old@shop.la", role: "cashier", left_at: iso(10) }],
+  };
+  const sum = (who, k) => staffWork(st).filter((r) => r.who == who).reduce((a, r) => a + r[k], 0);
+  eq(["receipts", "voids", "returns", "scanned"].map((k) => sum("cash", k)).join(), "1,0,1,1", "the cashier: 1 sale (1 voided), 1 return, 1 scan");
+  eq(["received", "checked", "voids", "counted", "moves", "receipts"].map((k) => sum("mgr", k)).join(), "1,1,1,1,1,0", "the manager");
+  eq(sum("cash", "sales"), 4 * 8000, "kip sold (the voided sale left out)");
+  eq(sum("mgr", "shipped") + sum("mgr", "other") + sum("cash", "other"), 0, "nothing counted twice (approved, returned, voided stock)");
+  const R = report(st, "Staff");
+  eq(R.tables.length, 3, "three tables");
+  eq(R.tables[0].groups[0].rows.map((r) => r[1] + ":" + r[2]).join(), "boss@shop.la:manager,noy@shop.la:cashier", "names and roles");
+  eq(R.summary[0][1], 2, "two people");
+  eq(whoOf(st, "gone") + "|" + whoShort(st, "gone"), "old@shop.la (left)|old (left)", "someone who left");
+  // only the last 2 days: each action at its own time, transfers too
+  const day = (x) => x.toISOString().slice(0, 10),
+    two = RG.inRange(st, { from: day(new Date(now.getTime() - 2 * 864e5)), to: day(now) });
+  eq(staffWork(two).reduce((a, r) => a + r.actions, 0), 4, "void, return, count, move");
+  eq(two.transfers.length, 1, "moves narrowed too");
+});
+
+await ok("older dates: what needs downloading, and how many days", async () => {
+  const RG = await import("../src/lib/range.js");
+  const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  eq(RG.needsHistory({ from: day(10) }), false, "10 days: on this device");
+  eq(RG.needsHistory({ from: day(90) }), true, "90 days: downloaded");
+  eq(RG.needsHistory({ to: day(90) }), false, "no From: this device");
+  eq(RG.needsHistory({ from: day(1), to: day(90) }), true, "the wrong way round is swapped");
+  eq(RG.spanDays({ from: day(89) }), 90, "90 days");
+  eq(RG.spanDays({ from: day(400) }) > RG.MAX_DAYS, true, "more than a year");
+  eq(RG.spanDays({}), 0, "no dates");
+  eq(RG.DATED.includes("Staff"), true, "the staff report takes the dates");
+});
+
+await ok("a delivery scanned long ago and checked lately stays on the device", async () => {
+  const { mergeChanges } = await import("../src/data/delta.js");
+  const old = new Date(Date.now() - 40 * 864e5).toISOString(),
+    lately = new Date(Date.now() - 864e5).toISOString(),
+    server = { items: [], orders: [], orderLines: [], movements: [], sales: [], saleLines: [], transfers: [], returns: [], packReceipts: [], waiting: [], lots: [], ulots: [] };
+  const out = mergeChanges(server, {
+    deliveries_waiting: [
+      { id: "w1", client_id: "w1", status: "done", created_at: old, checked_at: lately, updated_at: lately },
+      { id: "w2", client_id: "w2", status: "done", created_at: old, checked_at: old, updated_at: lately },
+    ],
+  });
+  eq(out.waiting.map((w) => w.id).join(), "w1", "checked lately kept, checked long ago dropped");
 });
 
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");

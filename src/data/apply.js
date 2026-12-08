@@ -752,7 +752,7 @@ export function approveDelivery(db, ctx, a) {
     reason: good < +w.qty ? ctx.reason : null,
     reason_text: good < +w.qty && ctx.reason == "other" ? String(ctx.reasonText || "").trim() : null,
     checked_by: ctx.userId ?? null,
-    checked_at: new Date().toISOString(),
+    checked_at: at(ctx),
   });
 }
 
