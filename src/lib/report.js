@@ -31,7 +31,7 @@ export const dmyhm = (x) => {
 };
 
 // Document number prefix: STK-20261120.
-const PREFIX = { Inventory: "STK", Sales: "SAL", Expiry: "EXP", Orders: "ORD", Movements: "MOV", Places: "LOC" };
+const PREFIX = { Inventory: "STK", Sales: "SAL", Expiry: "EXP", Orders: "ORD", Movements: "MOV", Places: "LOC", Staff: "STF" };
 const SIGN = {
   Inventory: ["counted", "whHead", "stockAcct"],
   Places: ["counted", "whHead", "stockAcct"],
@@ -39,6 +39,7 @@ const SIGN = {
   Orders: ["prepared", "whHead", "stockAcct"],
   Movements: ["prepared", "whHead", "stockAcct"],
   Sales: ["cashier", "acct", "manager"],
+  Staff: ["prepared", "manager"],
 };
 
 const col = (k, type = "s") => ({ h: t("rp.c." + k), type });
@@ -58,14 +59,28 @@ const IN_NOTES = new Set(["scan", "box", "box counted", "box count fixed", "orde
  * checked. kinds(s).returnOf(m): the customer return (035) a movement put
  * back, with its sale. */
 export function kinds(s) {
-  const checked = (s.waiting || []).filter((w) => w.status == "done" && +w.good > 0),
+  // The approved checks by product, amount and 2-minute slot, so a year of
+  // movements finds its check at once instead of searching every check.
+  const slot = (v) => Math.floor(v / 120e3),
+    checked = new Map(),
     used = new Set(),
     approvedIds = new Set();
+  for (const w of s.waiting || [])
+    if (w.status == "done" && +w.good > 0) {
+      const v = new Date(w.checked_at).getTime(),
+        k = `${w.item_id}|${+w.good}|${slot(v)}`;
+      (checked.get(k) || checked.set(k, []).get(k)).push([w, v]);
+    }
   for (const m of s.movements || []) {
-    if (m.type != "in" || m.note != "scan") continue;
-    const w = checked.find(
-      (w) => !used.has(w) && w.item_id == m.item_id && +w.good == +m.qty && Math.abs(new Date(w.checked_at) - new Date(m.created_at)) < 120e3,
-    );
+    if (m.type != "in" || m.note != "scan" || !checked.size) continue;
+    const v = new Date(m.created_at).getTime();
+    let w = null;
+    for (let d = -1; d <= 1 && !w; d++)
+      for (const [c, at] of checked.get(`${m.item_id}|${+m.qty}|${slot(v) + d}`) || [])
+        if (!used.has(c) && Math.abs(at - v) < 120e3) {
+          w = c;
+          break;
+        }
     if (w) {
       used.add(w);
       approvedIds.add(m.id);
@@ -97,19 +112,82 @@ export function kinds(s) {
 
 /** Why stock left (025): "Damaged", or "Other: fell off the van". */
 export const reasonLabel = (code, text) => (code ? t("reason." + code) + (text ? ": " + text : "") : "");
-/** Who did it: an email when this device knows it (the owner sees the
- * staff list), else the start of the user id, so two people still differ. */
-export const whoOf = (s, id) =>
-  !id ? "" : id == s.user?.id ? s.user.email || "" : s.people?.members?.find((m) => m.user_id == id)?.email || String(id).slice(0, 8);
+// Someone who is or was in the shop (037: the owner's and managers' devices
+// know everyone, with "(left)" for someone no longer in it).
+const person = (s, id) => (s.names || []).find((m) => m.user_id == id);
+const left = (p) => (p?.left_at ? " " + t("rp.left") : "");
+/** Who did it: an email when this device knows it, else the start of the
+ * user id, so two people still differ. */
+export const whoOf = (s, id) => {
+  if (!id) return "";
+  if (id == s.user?.id) return s.user.email || "";
+  const p = person(s, id);
+  return p?.email ? p.email + left(p) : String(id).slice(0, 8);
+};
 /** Who did it, short, for a screen: "you", or the name before the @.
- * Empty when this device doesn't know the person (only the owner's device
- * has the staff list): a code would mean nothing there. */
+ * Empty when this device doesn't know the person (a cashier's device): a
+ * code would mean nothing there. */
 export const whoShort = (s, id) => {
   if (!id) return "";
   if (id == s.user?.id) return t("sys.you");
-  const w = whoOf(s, id);
-  return w.includes("@") ? w.split("@")[0] : "";
+  const p = person(s, id);
+  return p?.email ? p.email.split("@")[0] + left(p) : "";
 };
+/** owner / manager / cashier, as far as this device knows. */
+const roleOf = (s, id) => {
+  const r = id == s.user?.id ? s.role : person(s, id)?.role;
+  return r ? t("role." + r) : "";
+};
+
+// ---------- who did what (Staff activity) ----------
+/** What a person's day is counted in: receipts sold, sales voided, customer
+ * returns, stock received / shipped out / written off / count corrections /
+ * other changes, deliveries scanned for checking and checked (036), and
+ * moves between places (033). */
+const STAFF_KEYS = ["receipts", "voids", "returns", "received", "shipped", "writtenOff", "counted", "other", "scanned", "checked", "moves"];
+/** One row per person and day: each action counted at its own time (inside
+ * the dates picked, s.range), the kip they sold, their first and last action.
+ * A sale counts for its cashier; a void for who voided it; stock that came
+ * back with a void, a return or an approved check is not counted again. */
+export function staffWork(s) {
+  const kind = kinds(s),
+    days = new Map(),
+    inside = (v) => !s.range || (v >= s.range.a && v < s.range.b);
+  const add = (who, at, k, kip = 0) => {
+    const v = new Date(at).getTime();
+    if (!who || !at || isNaN(v) || !inside(v)) return;
+    const d = new Date(v),
+      day = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`,
+      key = who + "|" + day;
+    let r = days.get(key);
+    if (!r) days.set(key, (r = { who, day, first: v, last: v, sales: 0, ...Object.fromEntries(STAFF_KEYS.map((x) => [x, 0])) }));
+    r[k]++;
+    r.sales += kip;
+    r.first = Math.min(r.first, v);
+    r.last = Math.max(r.last, v);
+  };
+  // Every sale known (salesAll): one made before the dates may be voided in them.
+  for (const x of s.salesAll || s.sales || [])
+    if (x.status == "void") add(x.voided_by, x.voided_at || x.created_at, "voids");
+    else add(x.cashier, x.created_at, "receipts", +x.total || 0);
+  // One return of several products is one action.
+  const seen = new Set();
+  for (const r of s.returns || []) {
+    const k = r.created_by + "|" + r.sale_id + "|" + r.created_at;
+    if (!seen.has(k) && seen.add(k)) add(r.created_by, r.created_at, "returns");
+  }
+  const MOVE = { received: "received", shipped: "shipped", writtenOff: "writtenOff", counted: "counted", other: "other" };
+  for (const m of s.movements || []) {
+    const k = MOVE[kind.of(m)];
+    if (k) add(m.created_by, m.created_at, k);
+  }
+  for (const w of s.waiting || []) {
+    add(w.created_by, w.created_at, "scanned");
+    if (w.status == "done") add(w.checked_by, w.checked_at, "checked");
+  }
+  for (const x of s.transfers || []) add(x.created_by, x.created_at, "moves");
+  return [...days.values()].map((r) => ({ ...r, actions: STAFF_KEYS.reduce((a, k) => a + r[k], 0) }));
+}
 /** A place's code by id ("" for none: Not placed, 033). */
 export const placeCode = (s, id) => (!id ? "" : (s.locations || []).find((l) => l.id == id)?.code || "?");
 /** The places in reading order: each site, then its shelf spots, by code. */
@@ -685,6 +763,53 @@ const BUILD = {
       ],
     };
   },
+};
+
+// Staff activity: who did what, from the records the app keeps (ISO 9001:
+// records of who did the work). It counts actions, not hours worked.
+BUILD.Staff = (s) => {
+  const days = staffWork(s),
+    per = new Map();
+  for (const r of days) {
+    const p = per.get(r.who) || { who: r.who, days: 0, sales: 0, actions: 0, ...Object.fromEntries(STAFF_KEYS.map((x) => [x, 0])) };
+    p.days++;
+    p.sales += r.sales;
+    p.actions += r.actions;
+    for (const k of STAFF_KEYS) p[k] += r[k];
+    per.set(r.who, p);
+  }
+  const known = new Map(),
+    name = (id) => (known.has(id) ? known.get(id) : known.set(id, whoOf(s, id)).get(id)),
+    people = [...per.values()].sort((a, b) => name(a.who).localeCompare(name(b.who))),
+    hm = (v) => dmyhm(v).slice(11);
+  const sellCols = [col("no", "c"), col("person"), col("role"), col("daysWorked", "n"), col("receipts", "n"), col("salesKip", "m"), col("voids", "n"), col("returns", "n")],
+    sellRows = number(people.map((p) => [name(p.who), roleOf(s, p.who), p.days, p.receipts, p.sales, p.voids, p.returns])),
+    stockKeys = ["received", "scanned", "checked", "shipped", "writtenOff", "counted", "other", "moves"],
+    stockCols = [col("no", "c"), col("person"), ...stockKeys.map((k) => col("w." + k, "n")), col("actions", "n")],
+    stockRows = number(people.map((p) => [name(p.who), ...stockKeys.map((k) => p[k]), p.actions])),
+    dayCols = [col("no", "c"), col("date", "c"), col("person"), col("actions", "n"), col("first", "c"), col("last", "c")],
+    dayRows = number(
+      [...days]
+        .sort((a, b) => a.day.localeCompare(b.day) || name(a.who).localeCompare(name(b.who)))
+        .map((r) => [dmy(r.day), name(r.who), r.actions, hm(r.first), hm(r.last)]),
+    ),
+    sums = (rows, from, to) => Object.fromEntries(Array.from({ length: to - from + 1 }, (_, i) => [from + i, sum(rows, from + i)])),
+    sorted = days.map((r) => r.day).sort();
+  return {
+    period: sorted.length ? `${dmy(sorted[0])} – ${dmy(sorted[sorted.length - 1])}` : "",
+    tables: [
+      { title: t("st.selling"), cols: sellCols, groups: [{ title: "", rows: sellRows, total: totalRow(sellCols.length, t("rp.total"), sums(sellRows, 4, 7)) }], grand: null },
+      { title: t("st.stock"), cols: stockCols, groups: [{ title: "", rows: stockRows, total: totalRow(stockCols.length, t("rp.total"), sums(stockRows, 2, stockCols.length - 1)) }], grand: null },
+      { title: t("st.byDay"), cols: dayCols, groups: [{ title: "", rows: dayRows, total: totalRow(dayCols.length, t("rp.total"), { 3: sum(dayRows, 3) }) }], grand: null },
+    ],
+    summary: [
+      [t("st.s.people"), people.length, "n"],
+      [t("st.s.actions"), people.reduce((a, p) => a + p.actions, 0), "n"],
+      [t("rp.s.receipts"), people.reduce((a, p) => a + p.receipts, 0), "n"],
+      [t("st.s.sales"), people.reduce((a, p) => a + p.sales, 0), "m"],
+      [t("st.s.note"), "", "s"],
+    ],
+  };
 };
 
 /** The report for one export set (keys as in export.js SETS). */

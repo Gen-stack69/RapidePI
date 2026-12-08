@@ -26,6 +26,7 @@ export const state = {
   pending: 0, // work done on this device the server doesn't have yet
   failed: [], // queued work the server refused, for the owner to decide
   tills: [], // the shop's devices that sell (A, B, C...), retired ones too
+  names: null, // owner and managers (037): everyone who is or was in the shop, [{ user_id, email, role, left_at }]
   people: null, // owner only: { members: [{ user_id, email, role }], invites: [{ code, expires_at }] }
   tillFull: false, // this device could not become a till: the plan's tills are all in use
   // Server only (011_billing.sql): { plans: [{ code, price_kip, max_tills }], qr: Rapide's

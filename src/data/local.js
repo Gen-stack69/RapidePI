@@ -110,6 +110,26 @@ export async function openShop(m) {
   await reload();
 }
 
+/** The shop's history from a to b (times), for an export over older dates
+ * (remote.js history; the demo keeps everything on this device). */
+export async function history(a, b) {
+  const on = (x) => {
+      const v = new Date(x).getTime();
+      return v >= a && v < b;
+    },
+    sales = mine(db.sales).filter((x) => on(x.created_at)),
+    kept = new Set(sales.map((x) => x.id));
+  return {
+    movements: mine(db.movements).filter((m) => on(m.created_at)),
+    sales,
+    saleLines: mine(db.sale_lines).filter((l) => kept.has(l.sale_id)),
+    returns: mine(db.returns).filter((r) => on(r.created_at)),
+    transfers: mine(db.transfers).filter((x) => on(x.created_at)),
+    waiting: mine(db.waiting).filter((w) => on(w.created_at) || (w.checked_at && on(w.checked_at))),
+    salesAll: mine(db.sales),
+  };
+}
+
 export async function reload() {
   const since = Date.now() - 30 * 864e5,
     byNewest = (a, b) => (a.created_at < b.created_at ? 1 : -1);
@@ -128,7 +148,7 @@ export async function reload() {
   state.saleLines = mine(db.sale_lines).filter((l) => shown.has(l.sale_id));
   state.returns = mine(db.returns).filter((r) => shown.has(r.sale_id)).sort(byNewest);
   state.waiting = mine(db.waiting)
-    .filter((w) => w.status == "waiting" || new Date(w.created_at) >= since)
+    .filter((w) => w.status == "waiting" || new Date(w.created_at) >= since || (w.checked_at && new Date(w.checked_at) >= since))
     .sort(byNewest);
   state.packs = mine(db.packs);
   // Boxes still waiting to be counted, and the last 30 days' deliveries.

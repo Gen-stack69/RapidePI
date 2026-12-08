@@ -127,6 +127,8 @@ export const joinShop = (code) => must(sb.rpc("join_shop", { p_code: code }));
 export async function openShop(m) {
   state.shop = m.shops;
   state.role = m.role;
+  // another shop's staff list never stands in for this one's
+  state.people = state.names = null;
   server = null;
   // This device's copy, if recent: the shop opens from it at once, and only
   // what changed since is downloaded (022). Otherwise the whole shop.
@@ -256,8 +258,10 @@ export async function reload() {
     all(() => sel("transfers").gte("created_at", since).order("created_at", { ascending: false }).order("id"), CAP.movements),
     // Customer returns (035): the last 30 days, like sales.
     all(() => sel("returns").gte("created_at", since).order("created_at", { ascending: false }).order("id"), CAP.saleLines),
-    // Deliveries waiting to be checked (036): all still waiting, and 30 days of checked ones.
-    all(() => sel("deliveries_waiting").or(`status.eq.waiting,created_at.gte."${since}"`).order("created_at", { ascending: false }).order("id")),
+    // Deliveries waiting to be checked (036): all still waiting, and those scanned or checked in the last 30 days.
+    all(() =>
+      sel("deliveries_waiting").or(`status.eq.waiting,created_at.gte."${since}",checked_at.gte."${since}"`).order("created_at", { ascending: false }).order("id"),
+    ),
   ]);
   server = {
     items: items.rows,
@@ -357,8 +361,50 @@ export async function setBillingQr(qr) {
 }
 
 // Who is in the shop and the unused invite codes: the owner's Staff card.
+// Everyone who is or was in the shop, by name (037): the owner's and the
+// managers' reports.
 async function loadPeople() {
-  state.people = state.role == "owner" ? await rpc("shop_people", { p_shop: state.shop.id }).catch(() => state.people) : null;
+  const p_shop = state.shop.id;
+  [state.people, state.names] = await Promise.all([
+    state.role == "owner" ? rpc("shop_people", { p_shop }).catch(() => state.people) : null,
+    ["owner", "staff"].includes(state.role) ? rpc("staff_names", { p_shop }).catch(() => state.names) : null,
+  ]);
+}
+
+// ---------- history for an export over older dates ----------
+// The device keeps 30 days (reload). A report for older dates downloads just
+// those dates, for that export, and keeps nothing. More rows than this: stop
+// and say so, rather than export part of the dates.
+const HISTORY_CAP = 50000;
+/** Sales, their lines, movements, returns, moves and delivery checks from a
+ * to b (times); with the sales that refunds in those dates belong to. */
+export async function history(a, b) {
+  if (!navigator.onLine) fail("err.historyOffline");
+  const id = state.shop.id,
+    from = new Date(a).toISOString(),
+    to = new Date(b).toISOString(),
+    sel = (table) => sb.from(table).select("*", { count: "exact" }).eq("shop_id", id),
+    span = (table) => sel(table).gte("created_at", from).lt("created_at", to).order("created_at", { ascending: false }).order("id");
+  const lists = await Promise.all([
+    ...["movements", "sales", "sale_lines", "returns", "transfers"].map((x) => all(() => span(x), HISTORY_CAP)),
+    // sales made before the dates but voided in them (who voided what)
+    all(() => sel("sales").lt("created_at", from).gte("voided_at", from).lt("voided_at", to).order("id"), HISTORY_CAP),
+    all(
+      () =>
+        sel("deliveries_waiting")
+          .or(`and(created_at.gte."${from}",created_at.lt."${to}"),and(checked_at.gte."${from}",checked_at.lt."${to}")`)
+          .order("created_at", { ascending: false })
+          .order("id"),
+      HISTORY_CAP,
+    ),
+  ]);
+  if (lists.some((r) => r.rows.length < r.total)) fail("err.historyBig");
+  const [movements, sales, saleLines, returns, transfers, voided, waiting] = lists.map((r) => r.rows);
+  const have = new Set([...sales, ...voided].map((x) => x.id)),
+    need = [...new Set(returns.map((r) => r.sale_id))].filter((x) => x && !have.has(x)),
+    older = [];
+  for (let i = 0; i < need.length; i += 200) older.push(...(await all(() => sel("sales").in("id", need.slice(i, i + 200)).order("id"))).rows);
+  return { movements, sales, saleLines, returns, transfers, waiting, salesAll: [...sales, ...voided, ...older] };
 }
 
 /** Owner: a one-time code someone types to join this shop, as a manager

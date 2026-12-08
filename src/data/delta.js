@@ -71,7 +71,7 @@ export function mergeChanges(server, ch, now = Date.now()) {
   out.saleLines = out.saleLines.filter(recent);
   out.transfers = out.transfers.filter(recent);
   out.returns = out.returns.filter(recent);
-  out.waiting = out.waiting.filter((w) => w.status == "waiting" || recent(w));
+  out.waiting = out.waiting.filter((w) => w.status == "waiting" || recent(w) || (w.checked_at && t(w.checked_at) >= since));
   out.packReceipts = out.packReceipts.filter((r) => r.size == null || recent(r));
 
   if (ch.settings) out.settings = ch.settings;
