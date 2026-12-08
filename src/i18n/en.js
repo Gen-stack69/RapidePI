@@ -300,7 +300,7 @@ export default {
 
   // ---------- cashier, expiry, product photos ----------
   "nav.pos": "Cashier",
-  "nav.exp": "Expiry dates",
+  "nav.exp": "Expiry & waiting",
   "f.kind": "Product type",
   "kind.consumable": "Consumable",
   "kind.durable": "Non-consumable",
@@ -1107,7 +1107,7 @@ export default {
   "rp.s.kept": "Sales after refunds (₭)",
   // deliveries checked before stock (036)
   "dlv.setting": "Check deliveries before they go into stock",
-  "dlv.settingNote": "Goods scanned in wait on a list on the Scanner page (cashiers can scan them in too). An owner or manager checks them and approves how many are good; only those go into stock.",
+  "dlv.settingNote": "Goods scanned in wait on a list on the Expiry & waiting page (cashiers can scan them in too). An owner or manager checks them and approves how many are good; only those go into stock.",
   "dlv.scanIn": "Receive (to check)",
   "dlv.held": "{name} ({sku}) +{q}: waiting to be checked",
   "dlv.title": "Waiting to check",
@@ -1214,4 +1214,9 @@ export default {
   "auto.isOn": "Auto-reorder is on: products below their minimum go onto the automatic order.",
   "auto.isOff": "Auto-reorder is off.",
   "auto.change": "Change the rules in Settings",
+  // Expiry & waiting (8 Dec)
+  "exp.tab.exp": "Expiry dates",
+  "exp.tab.wait": "Waiting to check",
+  "dlv.none": "Nothing is waiting to be checked.",
+  "dlv.openList": "open the list",
 };

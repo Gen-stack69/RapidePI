@@ -3,8 +3,6 @@ import { t, tn } from "../i18n/index.js";
 import * as count from "../lib/count.js";
 import { scanUi, usesPlaces, countKey, countSys, countPlace, checkOn } from "../scanner.js";
 import { cashierUi, isOwner, state } from "../data/store.js";
-import { dt, dateText } from "../lib/util.js";
-import { whoShort } from "../lib/report.js";
 import { CUR, SIGN } from "../lib/rates.js";
 
 // Names typed before on orders and scans, newest first, for the supplier /
@@ -64,30 +62,17 @@ export default function scan() {
     "scan.camOff",
   )}</button></div><p class="mut mt">${t("scan.anyAngle")}</p><div id="rd"></div><input id="man" class="mt" placeholder="${E(
     t("scan.manual"),
-  )}" data-input="manualScan">${cash ? "" : `<div id="cnt" class="mt">${countPanel()}</div>`}<div id="res" class="mt"></div></div>${waitingCard()}`;
+  )}" data-input="manualScan">${cash ? "" : `<div id="cnt" class="mt">${countPanel()}</div>`}<div id="res" class="mt"></div></div>${waitingLine()}`;
 }
 
-// Deliveries waiting to be checked (036), oldest first: what, how many, from
-// whom, who scanned it. Owners and managers approve them.
-function waitingCard() {
-  const W = state.waiting.filter((w) => w.status == "waiting").sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-  if (!W.length) return "";
-  return `<div class="card ts" id="waitlist"><h3>${t("dlv.title")}<small>${t("dlv.sub")}</small></h3><table class="rt">${W.map((w) => {
-    const it = state.items.find((i) => i.id == w.item_id),
-      who = whoShort(state, w.created_by);
-    return `<tr><td class="nm" data-l="${E(t("cnt.product"))}"><span class="v"><b>${E(it?.sku || "?")}</b> ${E(it?.name || "")}${
-      w.pending ? ` <span class="tag wait">${t("sync.tag")}</span>` : ""
-    }</span></td><td data-l="${E(t("th.qty"))}" class="warn"><b>+${num(w.qty)}</b></td><td data-l="${E(t("dlv.details"))}"><small>${[
-      w.expiry ? E(dateText(w.expiry)) : "",
-      w.batch ? E(w.batch) : "",
-      w.party ? E(w.party) : "",
-      dt(w.created_at) + (who ? " · " + E(who) : ""),
-    ]
-      .filter(Boolean)
-      .join(" · ")}</small></td><td class="act">${
-      cashierUi() ? "" : `<button class="b" data-act="deliveryApprove" data-id="${E(w.client_id)}">${t("dlv.check")}</button>`
-    }</td></tr>`;
-  }).join("")}</table></div>`;
+// Deliveries waiting to be checked (036): one line, not the list, so the
+// scanner stays short when a big delivery comes in. The list itself is on
+// "Expiry & waiting". Cashiers can't approve, so they get no line.
+function waitingLine() {
+  const n = state.waiting.filter((w) => w.status == "waiting").length;
+  return n && !cashierUi()
+    ? `<div class="card"><a href="#exp" class="warn" data-act="openWaiting"><b>${tn("dlv.dash", n)}</b> → ${t("dlv.openList")}</a></div>`
+    : "";
 }
 
 // Where the stock goes into or comes from (032): typed, picked, or a shelf
