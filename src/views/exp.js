@@ -1,14 +1,18 @@
-// Expiry dates: every dated batch on the shelf, soonest first, so staff check
-// the few products the list points at instead of every shelf. A search finds
-// a batch by product or batch number (a recall), and "Latest arrivals" shows
-// what has just come in, to check its batch number and date.
+// Expiry & waiting. Expiry dates: every dated batch on the shelf, soonest
+// first, so staff check the few products the list points at instead of every
+// shelf. A search finds a batch by product or batch number (a recall), and
+// "Latest arrivals" shows what has just come in, to check its batch number
+// and date. Waiting to check (036): deliveries scanned in but not in stock
+// yet, which an owner or manager checks and approves (moved here from the
+// scanner on 8 Dec, so a big delivery doesn't make the scanner page long).
 import { E, num, fmt, dateText, dt } from "../lib/util.js";
 import { t, tn } from "../i18n/index.js";
 import { isOwner, canWrite, cashierUi } from "../data/store.js";
+import { whoShort } from "../lib/report.js";
 import { daysLeft, status, SOON_DAYS, lastReceived, undatedBatches } from "../lib/expiry.js";
 
-// q: search text. view: date | batch | latest | nobatch
-export const ui = { q: "", view: "date" };
+// tab: exp | wait. q: search text. view: date | batch | latest | nobatch
+export const ui = { tab: "exp", q: "", view: "date" };
 
 const COLS = ["th.sku", "th.name", "th.batch", "th.expiry", "th.left", "th.qty", "th.value"];
 // "By batch no." puts the batch number first.
@@ -142,7 +146,49 @@ export function lists(s) {
   return parts.map(([h, L, empty]) => `<div class="card ts"><h3>${h}</h3>${table(L, empty)}</div>`).join("\n");
 }
 
+// Deliveries waiting to be checked, oldest first: what, how many, from whom,
+// who scanned it, and Check for owners and managers.
+const waitingOf = (s) => (s.waiting || []).filter((w) => w.status == "waiting");
+function waitList(s) {
+  const W = waitingOf(s).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  if (!W.length) return `<div class="card"><p class="mut">${t("dlv.none")}</p></div>`;
+  const byId = new Map(s.items.map((i) => [i.id, i]));
+  return `<div class="card ts" id="waitlist"><h3>${t("dlv.title")}<small>${t("dlv.sub")}</small></h3><table class="rt">${W.map((w) => {
+    const it = byId.get(w.item_id),
+      who = whoShort(s, w.created_by);
+    return `<tr><td class="nm" data-l="${E(t("cnt.product"))}"><span class="v"><b>${E(it?.sku || "?")}</b> ${E(it?.name || "")}${
+      w.pending ? ` <span class="tag wait">${t("sync.tag")}</span>` : ""
+    }</span></td><td data-l="${E(t("th.qty"))}" class="warn"><b>+${num(w.qty)}</b></td><td data-l="${E(t("dlv.details"))}"><small>${[
+      w.expiry ? E(dateText(w.expiry)) : "",
+      w.batch ? E(w.batch) : "",
+      w.party ? E(w.party) : "",
+      dt(w.created_at) + (who ? " · " + E(who) : ""),
+    ]
+      .filter(Boolean)
+      .join(" · ")}</small></td><td class="act">${
+      canWrite() ? `<button class="b" data-act="deliveryApprove" data-id="${E(w.client_id)}">${t("dlv.check")}</button>` : ""
+    }</td></tr>`;
+  }).join("")}</table></div>`;
+}
+
 export default function exp(s) {
+  // The two tabs show once the shop checks deliveries, or something still waits.
+  const nw = waitingOf(s).length,
+    tabs = !!s.settings.check_deliveries || nw > 0;
+  if (!tabs) ui.tab = "exp";
+  const bar = tabs
+    ? `<div class="row seg" role="group">${[
+        ["exp", "⏳ " + t("exp.tab.exp")],
+        ["wait", "📦 " + t("exp.tab.wait") + (nw ? ` (${num(nw)})` : "")],
+      ]
+        .map(([v, label]) => `<button type="button" class="g${v == ui.tab ? " on" : ""}" data-act="expTab" data-v="${v}" aria-pressed="${v == ui.tab}">${label}</button>`)
+        .join("")}</div>`
+    : "";
+  if (ui.tab == "wait") return bar + waitList(s);
+  return bar + expPage(s);
+}
+
+function expPage(s) {
   const byId = new Map(s.items.map((i) => [i.id, i])),
     lots = s.lots.filter((l) => byId.has(l.item_id)),
     expired = lots.filter((l) => status(l.expiry) == "expired"),

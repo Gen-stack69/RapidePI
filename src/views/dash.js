@@ -230,7 +230,7 @@ function activity(s) {
 // Deliveries waiting to be checked (036).
 function checkLine(s) {
   const W = (s.waiting || []).filter((w) => w.status == "waiting");
-  return W.length ? `<div class="card"><a href="#scan" class="warn"><b>${tn("dlv.dash", W.length)}</b></a></div>` : "";
+  return W.length ? `<div class="card"><a href="#exp" class="warn" data-act="openWaiting"><b>${tn("dlv.dash", W.length)}</b></a></div>` : "";
 }
 
 function blockedLine(s) {

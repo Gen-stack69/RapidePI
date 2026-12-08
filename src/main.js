@@ -176,7 +176,8 @@ function render(force) {
   $("#auth").hidden = true;
   $("#app").hidden = false;
   const expired = state.lots.filter((l) => status(l.expiry) == "expired").length,
-    alerts = expired + state.lots.filter((l) => status(l.expiry) == "soon").length;
+    // the Expiry & waiting number: batches expired or soon, and deliveries waiting (036)
+    alerts = expired + state.lots.filter((l) => status(l.expiry) == "soon").length + state.waiting.filter((w) => w.status == "waiting").length;
   const lo = state.items.filter((i) => +i.qty < +i.min_qty).length,
     po = state.orders.filter((o) => o.status == "pending").length,
     days = Math.ceil((new Date(state.shop.plan_until) - Date.now()) / 864e5);
@@ -1450,8 +1451,18 @@ const A = {
   },
   // Inventory: that product's batches on the Expiry screen.
   expFor(el) {
+    expUi.tab = "exp";
     expUi.q = el.dataset.sku || "";
     expUi.view = "date";
+    go("exp");
+  },
+  // Expiry & waiting: the two tabs, and the links to the waiting list (036)
+  expTab(el) {
+    expUi.tab = el.dataset.v == "wait" ? "wait" : "exp";
+    render(true);
+  },
+  openWaiting() {
+    expUi.tab = "wait";
     go("exp");
   },
   quickScan: () => go("scan", true),
