@@ -105,7 +105,7 @@ const EN = {
   "plan.big.f2": "Help with setup and moving all your data",
   "plan.contact": "Contact us",
   "price.note":
-    "Paid monthly by BCEL One or LAPNet QR. If you don't renew, the shop becomes view-only and your data is never deleted.",
+    "Paid monthly by bank QR transfer. If you don't renew, the shop becomes view-only and your data is never deleted.",
   "faq.title": "Frequently asked questions",
   "faq.net.q": "Do I need the internet all the time?",
   "faq.net.a":
@@ -114,7 +114,7 @@ const EN = {
   "faq.dev.a":
     "Android phones or iPhones, tablets, and Windows PCs with Chrome or Edge. It installs like an app. USB or Bluetooth barcode scanners and 58 mm receipt printers work with it.",
   "faq.pay.q": "How do I pay?",
-  "faq.pay.a": "By monthly transfer with BCEL One or LAPNet QR. We activate your shop once the payment arrives.",
+  "faq.pay.a": "By monthly transfer with a bank QR. We activate your shop once the payment arrives.",
   "faq.trial.q": "What happens after the 14-day trial?",
   "faq.trial.a":
     "If you haven't paid yet, the shop becomes view-only: you can still see and export your data, and nothing is deleted. As soon as you pay, you carry on where you left off.",
