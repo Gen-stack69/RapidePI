@@ -95,7 +95,6 @@ const EN = {
   "plan.offline": "Sells when the internet drops",
   "plan.help": "Help importing products, and training",
   "plan.start": "Start free trial",
-  "plan.pop": "Most popular",
   "plan.mini.h": "Minimart",
   "plan.mini.who": "A shop with several tills",
   "plan.mini.f1": "Up to 4 devices (3 tills + 1 PC)",
@@ -115,7 +114,7 @@ const EN = {
     "No. You need it the first time you open your shop, and to add or edit products. Selling, voiding a sale and receiving or shipping goods work with no internet, and are sent up by themselves when it's back.",
   "faq.dev.q": "Which devices does it work on?",
   "faq.dev.a":
-    "Android phones or iPhones, tablets, and Windows PCs with Chrome, Edge or Safari. It installs like an app. USB or Bluetooth barcode scanners and 58 mm receipt printers work with it.",
+    "Android phones or iPhones, tablets, and Windows PCs with Chrome or Edge. It installs like an app. USB or Bluetooth barcode scanners and 58 mm receipt printers work with it.",
   "faq.pay.q": "How do I pay?",
   "faq.pay.a": "By monthly transfer with BCEL One or LAPNet QR. We activate your shop once the payment arrives.",
   "faq.trial.q": "What happens after the 14-day trial?",
