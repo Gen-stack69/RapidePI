@@ -549,6 +549,10 @@ export default {
   "lim.upgrade": "Upgrade for more",
   "bill.planIncl": "{items} products · {staff} staff",
   "bill.choose": "Pay",
+  "bill.plan.plus": "Plus",
+  "bill.plan.pro": "Pro",
+  "bill.plan.max": "Max",
+  // Plans no longer sold (038), still named in older payments.
   "bill.plan.small": "Small shop",
   "bill.plan.mini": "Minimart",
   "bill.waiting": "Waiting for payment: {plan} × {n} mo. · {amount}",

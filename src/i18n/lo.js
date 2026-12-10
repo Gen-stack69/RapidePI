@@ -550,6 +550,10 @@ export default {
   "lim.upgrade": "ອັບເກຣດເພື່ອເພີ່ມ",
   "bill.planIncl": "{items} ສິນຄ້າ · {staff} ພະນັກງານ",
   "bill.choose": "ຈ່າຍເງິນ",
+  "bill.plan.plus": "Plus",
+  "bill.plan.pro": "Pro",
+  "bill.plan.max": "Max",
+  // Plans no longer sold (038), still named in older payments.
   "bill.plan.small": "ຮ້ານນ້ອຍ",
   "bill.plan.mini": "ມິນິມາດ",
   "bill.waiting": "ລໍຖ້າການຈ່າຍເງິນ: {plan} × {n} ເດືອນ · {amount}",

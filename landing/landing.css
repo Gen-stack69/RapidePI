@@ -1029,10 +1029,6 @@ details[open] p {
     transform: none;
   }
 }
-/* "Custom price" is words, not a number: smaller than the prices beside it. */
-.amount b[data-t] {
-  font-size: 26px;
-}
 /* The narrowest phones: the header still fits on one line. */
 @media (max-width: 420px) {
   .bar {

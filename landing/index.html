@@ -219,44 +219,47 @@
       <section id="pricing" class="block">
         <h2 data-t="price.title">ລາຄາທີ່ຊັດເຈນ, ຈ່າຍເປັນເດືອນ</h2>
         <p class="center muted" data-t="price.lead">ທຸກແພັກເກັດໄດ້ທຸກຄຸນສົມບັດ. ທົດລອງຟຣີ 14 ວັນກ່ອນ, ຍົກເລີກໄດ້ທຸກເວລາ.</p>
+        <!-- The same lines on every plan, in the same order, so they compare at a glance.
+             Prices are in landing.js; the limits match the plans table (038). -->
         <div class="plans">
           <article class="plan">
-            <h3 data-t="plan.small.h">ຮ້ານນ້ອຍ</h3>
-            <p class="who" data-t="plan.small.who">ຮ້ານຄ້າທີ່ມີ 1 ເຄື່ອງຂາຍ</p>
-            <p class="amount"><b data-price="small"></b> <span data-t="plan.month">₭ / ເດືອນ</span></p>
+            <h3>Plus</h3>
+            <p class="who" data-t="plan.plus.who">ສຳລັບຮ້ານທີ່ມີ 1 ເຄື່ອງຂາຍ</p>
+            <p class="amount"><b data-price="plus"></b> <span data-t="plan.month">₭ / ເດືອນ</span></p>
             <ul>
-              <li data-t="plan.small.f1">1 ເຄື່ອງຂາຍ (ໂທລະສັບ, ແທັບເລັດ ຫຼື ຄອມ)</li>
-              <li data-t="plan.small.f2">ສິນຄ້າສູງສຸດ 2,000 ລາຍການ · ພະນັກງານ 3 ຄົນ</li>
-              <li data-t="plan.all">ໜ້າຂາຍ, ສະຕັອກ, ວັນໝົດອາຍຸ, ລາຍງານ</li>
-              <li data-t="plan.offline">ຂາຍໄດ້ເມື່ອເນັດຂາດ</li>
+              <li data-t="plan.plus.dev">1 ເຄື່ອງຂາຍ (ໂທລະສັບ, ແທັບເລັດ ຫຼື ຄອມ)</li>
+              <li data-t="plan.plus.items">ສິນຄ້າສູງສຸດ 2,000 ລາຍການ</li>
+              <li data-t="plan.plus.staff">ພະນັກງານສູງສຸດ 3 ຄົນ</li>
+              <li data-t="plan.all">ທຸກຄຸນສົມບັດ: ໜ້າຂາຍ, ສະຕັອກ, ວັນໝົດອາຍຸ, ລາຍງານ, ຂາຍໄດ້ເມື່ອເນັດຂາດ</li>
               <li data-t="plan.help">ຊ່ວຍນຳເຂົ້າສິນຄ້າ ແລະ ສອນການໃຊ້ງານ</li>
             </ul>
             <a class="btn" href="https://rapidepi.rapidewms.workers.dev/" data-app data-t="plan.start">ເລີ່ມທົດລອງຟຣີ</a>
           </article>
           <article class="plan pop">
-            <h3 data-t="plan.mini.h">ມິນິມາດ</h3>
-            <p class="who" data-t="plan.mini.who">ຮ້ານທີ່ມີຫຼາຍເຄື່ອງຂາຍ</p>
-            <p class="amount"><b data-price="mini"></b> <span data-t="plan.month">₭ / ເດືອນ</span></p>
+            <h3>Pro</h3>
+            <p class="who" data-t="plan.pro.who">ສຳລັບຮ້ານທີ່ຂາຍດີ ແລະ ມີຫຼາຍເຄື່ອງຂາຍ</p>
+            <p class="amount"><b data-price="pro"></b> <span data-t="plan.month">₭ / ເດືອນ</span></p>
             <ul>
-              <li data-t="plan.mini.f1">ສູງສຸດ 4 ເຄື່ອງ (3 ເຄື່ອງຂາຍ + 1 ຄອມ)</li>
-              <li data-t="plan.mini.f2">ສິນຄ້າສູງສຸດ 10,000 ລາຍການ · ພະນັກງານ 10 ຄົນ</li>
-              <li data-t="plan.all">ໜ້າຂາຍ, ສະຕັອກ, ວັນໝົດອາຍຸ, ລາຍງານ</li>
-              <li data-t="plan.offline">ຂາຍໄດ້ເມື່ອເນັດຂາດ</li>
-              <li data-t="plan.staff">ສິດຂອງພະນັກງານ ແລະ ເຈົ້າຂອງແຍກກັນ</li>
+              <li data-t="plan.pro.dev">ສູງສຸດ 4 ເຄື່ອງຂາຍພ້ອມກັນ</li>
+              <li data-t="plan.pro.items">ສິນຄ້າສູງສຸດ 10,000 ລາຍການ</li>
+              <li data-t="plan.pro.staff">ພະນັກງານສູງສຸດ 10 ຄົນ</li>
+              <li data-t="plan.all">ທຸກຄຸນສົມບັດ: ໜ້າຂາຍ, ສະຕັອກ, ວັນໝົດອາຍຸ, ລາຍງານ, ຂາຍໄດ້ເມື່ອເນັດຂາດ</li>
               <li data-t="plan.help">ຊ່ວຍນຳເຂົ້າສິນຄ້າ ແລະ ສອນການໃຊ້ງານ</li>
             </ul>
             <a class="btn primary" href="https://rapidepi.rapidewms.workers.dev/" data-app data-t="plan.start">ເລີ່ມທົດລອງຟຣີ</a>
           </article>
           <article class="plan">
-            <h3 data-t="plan.big.h">ສາງ ຫຼື ຫຼາຍສາຂາ</h3>
-            <p class="who" data-t="plan.big.who">ເຄື່ອງຫຼາຍກວ່າ 4 ເຄື່ອງ ຫຼື ຫຼາຍຮ້ານ</p>
-            <p class="amount"><b data-t="plan.big.price">ຕາມຕົກລົງ</b></p>
+            <h3>Max</h3>
+            <p class="who" data-t="plan.max.who">ສຳລັບຮ້ານໃຫຍ່ທີ່ສຸດ</p>
+            <p class="amount"><b data-price="max"></b> <span data-t="plan.month">₭ / ເດືອນ</span></p>
             <ul>
-              <li data-t="plan.big.f1">ຈຳນວນເຄື່ອງຕາມທີ່ທ່ານຕ້ອງການ</li>
-              <li data-t="plan.all">ໜ້າຂາຍ, ສະຕັອກ, ວັນໝົດອາຍຸ, ລາຍງານ</li>
-              <li data-t="plan.big.f2">ຊ່ວຍຕັ້ງຄ່າ ແລະ ຍ້າຍຂໍ້ມູນທັງໝົດ</li>
+              <li data-t="plan.max.dev">ສູງສຸດ 10 ເຄື່ອງຂາຍພ້ອມກັນ</li>
+              <li data-t="plan.max.items">ສິນຄ້າສູງສຸດ 50,000 ລາຍການ</li>
+              <li data-t="plan.max.staff">ພະນັກງານສູງສຸດ 30 ຄົນ</li>
+              <li data-t="plan.all">ທຸກຄຸນສົມບັດ: ໜ້າຂາຍ, ສະຕັອກ, ວັນໝົດອາຍຸ, ລາຍງານ, ຂາຍໄດ້ເມື່ອເນັດຂາດ</li>
+              <li data-t="plan.help">ຊ່ວຍນຳເຂົ້າສິນຄ້າ ແລະ ສອນການໃຊ້ງານ</li>
             </ul>
-            <a class="btn" href="#contact" data-wa data-t="plan.contact">ຕິດຕໍ່ພວກເຮົາ</a>
+            <a class="btn" href="https://rapidepi.rapidewms.workers.dev/" data-app data-t="plan.start">ເລີ່ມທົດລອງຟຣີ</a>
           </article>
         </div>
         <p class="center fine" data-t="price.note">
