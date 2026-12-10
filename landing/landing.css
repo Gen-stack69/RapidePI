@@ -577,6 +577,7 @@ html[lang="lo"] h2 {
   letter-spacing: 0;
 }
 h2 + .grid,
+h2 + p.center + .grid,
 h2 + ol {
   margin-top: 36px;
 }
@@ -903,7 +904,8 @@ details[open] p {
   transition-duration: 0.08s;
 }
 
-/* ---------- reveal on scroll (landing.js adds .reveal and .in) ---------- */
+/* ---------- reveal on scroll (landing.js adds .reveal and .in, and removes
+   both once the item is in place, so hovers use the card's own timing) ---------- */
 .reveal {
   opacity: 0;
   transform: translateY(26px);
@@ -916,10 +918,6 @@ details[open] p {
 .reveal.in {
   opacity: 1;
   transform: none;
-}
-.card.reveal.in:hover,
-.plan.reveal.in:hover {
-  transform: translateY(-5px);
 }
 
 /* ---------- smaller screens ---------- */

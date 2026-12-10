@@ -48,22 +48,26 @@ const EN = {
   "mock.total": "Total",
   "mock.qr": "The customer scans the bank QR, with the total already filled in",
   "mock.paid": "Paid ✓",
-  "svc.title": "What RAPIDÉ POS-IMS does for your shop",
-  "svc.till.h": "Till and bank QR",
+  "svc.title": "Everything your shop needs, in one app",
+  "svc.lead": "Faster sales, stock you can trust and fewer losses, from the till to the stockroom.",
+  "svc.till.h": "Serve every customer in seconds",
   "svc.till.p":
-    "Scan a barcode or search by name, take cash or a transfer. Your shop's bank QR shows the total for the customer to scan with BCEL One, LDB or JDB.",
-  "svc.stock.h": "Stock and barcodes",
+    "Scan a barcode or search by name and the total is ready. Customers pay cash or scan your shop's bank QR with BCEL One, LDB or JDB, the amount already filled in. No typing, no mistakes.",
+  "svc.stock.h": "Know exactly what's on your shelves",
   "svc.stock.p":
-    "Receive and ship goods with a phone camera or a USB scanner. Handles cartons, wholesale prices and low-stock alerts.",
-  "svc.exp.h": "Expiry dates",
-  "svc.exp.p": "See what expires soonest first, mark one batch down, and write off expired stock in one tap.",
-  "svc.off.h": "Sells when the internet drops",
+    "Receive deliveries with a phone camera or a USB scanner. Sell by the piece or by the carton, set wholesale prices, and get a warning before a best-seller runs out.",
+  "svc.exp.h": "Stop losing money to expired goods",
+  "svc.exp.p":
+    "See what expires first, mark down just that batch so it sells in time, and clear out anything expired in one tap.",
+  "svc.off.h": "Keep selling, even when the internet drops",
   "svc.off.p":
-    "Keep selling with no connection. When it's back, every device sends its sales by itself, and nothing is sold twice.",
-  "svc.multi.h": "Many devices, one set of data",
-  "svc.multi.p": "Phones, tablets and PCs see the same stock straight away. Owners and staff get different rights.",
-  "svc.rep.h": "Reports and receipts",
-  "svc.rep.p": "Today's sales and stock value. Export to PDF, Excel or CSV, and print receipts on 58 mm or A4.",
+    "With no connection, the till carries on as normal. When the internet is back, every sale is sent up by itself, and none is ever counted twice.",
+  "svc.multi.h": "Every device, the same numbers",
+  "svc.multi.p":
+    "Phones, tablets and PCs see the same stock the moment it changes. Staff only get the rights you give them, and you see who sold what and every cancelled sale.",
+  "svc.rep.h": "Know how your shop is doing, any day",
+  "svc.rep.p":
+    "Sales and stock value at a glance, for any dates you pick. Export to PDF, Excel or CSV, and print receipts on 58 mm or A4.",
   "help.title": "We help you get started",
   "help.import.h": "We import your data",
   "help.import.p": "Send us your Excel file or Loyverse export and we help import your products and past sales.",
@@ -229,7 +233,15 @@ function countUp(el, to, ms = 1100, suffix = "") {
 }
 
 // Sections, cards, plans, steps and questions fade up as they scroll in,
-// one after another within the same row.
+// one after another within the same row. Once in place, an item drops the
+// slow, staggered timing, so its hover answers at once like any other.
+function settle(e) {
+  // Only the fade-in counts (.in), not the hiding when .reveal is first added.
+  if (e.target != this || e.propertyName != "opacity" || !this.classList.contains("in")) return;
+  this.classList.remove("reveal", "in");
+  this.style.removeProperty("--d");
+  this.removeEventListener("transitionend", settle);
+}
 if (!still && "IntersectionObserver" in window) {
   const groups = [".block > h2", ".block > p", ".grid", ".steps ol", ".plans", ".faq", ".contacts", ".contact .cta"];
   const items = [];
@@ -239,6 +251,7 @@ if (!still && "IntersectionObserver" in window) {
       kids.forEach((k, i) => {
         k.classList.add("reveal");
         k.style.setProperty("--d", `${Math.min(i, 5) * 0.09}s`);
+        k.addEventListener("transitionend", settle);
         items.push(k);
       });
     }
