@@ -27,7 +27,6 @@
   --qr-panel: #221a38;
   --blob: rgba(124, 58, 237, 0.28);
   --blob-2: rgba(167, 139, 250, 0.14);
-  --strip-bg: #161125;
   --hover-bg: #7c3aed; /* a button under the pointer */
   --press-shade: rgba(124, 58, 237, 0.55); /* while pressed: the same purple, lighter */
   --press-on: #fff;
@@ -60,7 +59,6 @@
     --qr-panel: #f1ebf8;
     --blob: rgba(124, 77, 187, 0.42);
     --blob-2: rgba(196, 176, 224, 0.4);
-    --strip-bg: #ffffff;
     --hover-bg: #5b21b6;
     --press-shade: rgba(91, 33, 182, 0.22);
     --press-on: #3b0f75;
@@ -93,7 +91,6 @@
   --qr-panel: #f1ebf8;
   --blob: rgba(124, 77, 187, 0.42);
   --blob-2: rgba(196, 176, 224, 0.4);
-  --strip-bg: #ffffff;
   --hover-bg: #5b21b6;
   --press-shade: rgba(91, 33, 182, 0.22);
   --press-on: #3b0f75;
@@ -271,11 +268,6 @@ svg {
 .pill svg {
   width: 18px;
   height: 18px;
-}
-.pill .chev {
-  width: 14px;
-  height: 14px;
-  stroke-width: 2.2;
 }
 .pill:hover {
   border-color: var(--press-line);
@@ -566,47 +558,6 @@ h1 em {
 .paid.on {
   opacity: 1;
   transform: none;
-}
-
-/* ---------- feature strip ---------- */
-.strip-wrap {
-  width: min(1520px, 100% - 32px);
-  margin-bottom: 40px;
-}
-.strip {
-  list-style: none;
-  margin: 0;
-  padding: 14px 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border: 1px solid var(--card-line);
-  border-radius: 999px;
-  background: var(--strip-bg);
-  box-shadow: 0 10px 30px -22px rgba(76, 29, 149, 0.35);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.strip::-webkit-scrollbar {
-  display: none;
-}
-.strip li {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 6px 22px;
-  white-space: nowrap;
-  color: var(--soft);
-  font-size: 15px;
-}
-.strip li + li {
-  border-left: 1px solid var(--line);
-}
-.strip svg {
-  width: 22px;
-  height: 22px;
-  color: var(--accent);
-  flex: none;
 }
 
 /* ---------- sections ---------- */
@@ -995,10 +946,6 @@ details[open] p {
   .plans > :last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
-  .strip {
-    justify-content: flex-start;
-    border-radius: 20px;
-  }
 }
 @media (max-width: 640px) {
   .bar {
@@ -1026,9 +973,6 @@ details[open] p {
   /* No light/dark button on phones, so the name fits on one line: the page
      follows the phone's own light/dark setting (or the choice made earlier). */
   #theme {
-    display: none;
-  }
-  .pill .chev {
     display: none;
   }
   .hero {
@@ -1065,9 +1009,6 @@ details[open] p {
     height: 260px;
     left: -170px;
     top: 620px;
-  }
-  .strip li {
-    padding: 4px 16px;
   }
 }
 
