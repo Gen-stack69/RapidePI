@@ -15,11 +15,15 @@ const CONFIG = {
   // Where "Sign in" and "Start free trial" go: the app's own site.
   app: "https://rapidepi.rapidewms.workers.dev/",
   prices: { small: 150000, mini: 250000 },
-  // WhatsApp and phone: the full number with country code, e.g. "8562012345678".
-  whatsapp: "",
-  phone: "",
+  // WhatsApp and phone: the full number with country code. The phone is shown
+  // as written here, so spaces make it easier to read.
+  whatsapp: "+856 20 95 397 739",
+  phone: "+856 20 95 397 739",
+  email: "warehouserapide@gmail.com",
   // The full address of the Facebook page, e.g. "https://www.facebook.com/rapidewms".
   facebook: "",
+  // The TikTok account name, without the @.
+  tiktok: "rapide_pos_ims_lao",
   // A try-it-now copy of the app that keeps data in the visitor's browser.
   demo: "https://gen-stack69.github.io/RapidePI/",
 };
@@ -167,10 +171,17 @@ function contacts() {
   }
   if (CONFIG.phone) {
     const d = digits(CONFIG.phone);
-    out.push(`<a class="chip" href="tel:+${d}">${say("contact.phone")} · +${d}</a>`);
+    out.push(`<a class="chip" href="tel:+${d}">${say("contact.phone")} · ${CONFIG.phone}</a>`);
+  }
+  if (CONFIG.email) {
+    out.push(`<a class="chip" href="mailto:${CONFIG.email}">${CONFIG.email}</a>`);
   }
   if (/^https:\/\//.test(CONFIG.facebook)) {
     out.push(`<a class="chip fb" href="${CONFIG.facebook}" target="_blank" rel="noopener">${say("contact.fb")}</a>`);
+  }
+  if (CONFIG.tiktok) {
+    const href = `https://www.tiktok.com/@${encodeURIComponent(CONFIG.tiktok)}`;
+    out.push(`<a class="chip" href="${href}" target="_blank" rel="noopener">TikTok</a>`);
   }
   document.getElementById("contacts").innerHTML = out.length ? out.join("") : `<p class="muted">${say("contact.none")}</p>`;
 
