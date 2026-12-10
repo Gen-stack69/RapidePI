@@ -21,7 +21,7 @@ const CONFIG = {
   phone: "+856 20 95 397 739",
   email: "warehouserapide@gmail.com",
   // The full address of the Facebook page, e.g. "https://www.facebook.com/rapidewms".
-  facebook: "",
+  facebook: "https://www.facebook.com/profile.php?id=61596673807814",
   // The TikTok account name, without the @.
   tiktok: "rapide_pos_ims_lao",
   // A try-it-now copy of the app that keeps data in the visitor's browser.
