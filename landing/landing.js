@@ -52,7 +52,7 @@ const EN = {
   "svc.lead": "Faster sales, stock you can trust and fewer losses, from the till to the stockroom.",
   "svc.till.h": "Serve every customer in seconds",
   "svc.till.p":
-    "Scan a barcode or search by name and the total is ready. Customers pay cash or scan your shop's bank QR with BCEL One, LDB or JDB, the amount already filled in. No typing, no mistakes.",
+    "Scan a barcode or search by name and the total is ready. Customers pay cash or scan your shop's bank QR with their banking app, the amount already filled in. No typing, no mistakes.",
   "svc.stock.h": "Know exactly what's on your shelves",
   "svc.stock.p":
     "Receive deliveries with a phone camera or a USB scanner. Sell by the piece or by the carton, set wholesale prices, and get a warning before a best-seller runs out.",
