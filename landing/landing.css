@@ -206,6 +206,7 @@ svg {
   letter-spacing: -0.01em;
   margin-right: auto;
   font-family: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  white-space: nowrap;
 }
 .mark {
   width: 36px;
@@ -284,6 +285,17 @@ svg {
   color: var(--solid-text);
   border-color: transparent;
   padding: 0 16px;
+}
+/* The language button: the one in use is bright, the other dim. */
+#lang .l-lo,
+#lang .l-en,
+#lang .l-sep {
+  opacity: 0.45;
+}
+html[lang="lo"] #lang .l-lo,
+html[lang="en"] #lang .l-en {
+  opacity: 1;
+  color: var(--accent);
 }
 
 /* ---------- hero ---------- */
@@ -497,9 +509,10 @@ h1 em {
     opacity 0.45s,
     transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
+/* Not scanned yet: faint, so the till never looks like an empty box. */
 .mock.play .row:not(.total),
 .mock.play .mock-pay {
-  opacity: 0;
+  opacity: 0.18;
   transform: translateX(-14px);
 }
 .mock.play .row.on,
@@ -668,8 +681,10 @@ h3 {
   border-radius: 13px;
   background: var(--chip-bg);
   color: var(--accent);
-  font-size: 20px;
-  font-weight: 700;
+}
+.ico svg {
+  width: 24px;
+  height: 24px;
 }
 /* Hovering a card: only the card lights up a little, the icon stays still. */
 
@@ -974,6 +989,12 @@ details[open] p {
   .steps ol {
     grid-template-columns: 1fr 1fr;
   }
+  /* Two columns: an odd last card takes the whole row instead of sitting alone. */
+  .grid > :last-child:nth-child(odd),
+  .steps li:last-child:nth-child(odd),
+  .plans > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
   .strip {
     justify-content: flex-start;
     border-radius: 20px;
@@ -1002,8 +1023,10 @@ details[open] p {
     padding: 0 10px;
     font-size: 13px;
   }
-  .pill.icon {
-    width: 36px;
+  /* No light/dark button on phones, so the name fits on one line: the page
+     follows the phone's own light/dark setting (or the choice made earlier). */
+  #theme {
+    display: none;
   }
   .pill .chev {
     display: none;

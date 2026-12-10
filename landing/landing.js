@@ -202,6 +202,7 @@ function apply() {
   document.title =
     lang == "en" ? "RAPIDÉ POS-IMS — Point of sale and stock for shops in Laos" : "RAPIDÉ POS-IMS — ລະບົບຂາຍໜ້າຮ້ານ ແລະ ສາງສິນຄ້າ";
   contacts();
+  document.documentElement.classList.remove("lang-wait"); // set in index.html's head
 }
 
 for (const a of document.querySelectorAll("[data-app]")) a.href = CONFIG.app;

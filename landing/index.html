@@ -10,7 +10,22 @@
         const t = localStorage.getItem("rapidewms.theme");
         if (t == "light" || t == "dark") document.documentElement.dataset.theme = t;
       } catch {}
+      // The page is written in Lao. A visitor who chose English is kept from
+      // seeing the Lao first: the page stays hidden until landing.js has
+      // switched it (or 1.5 s at most, so it never stays blank).
+      try {
+        if (localStorage.getItem("lang") == "en") {
+          const d = document.documentElement;
+          d.classList.add("lang-wait");
+          setTimeout(() => d.classList.remove("lang-wait"), 1500);
+        }
+      } catch {}
     </script>
+    <style>
+      html.lang-wait body {
+        visibility: hidden;
+      }
+    </style>
     <title>RAPIDÉ POS-IMS — ລະບົບຂາຍໜ້າຮ້ານ ແລະ ສາງສິນຄ້າ</title>
     <meta
       name="description"
@@ -45,8 +60,9 @@
         </nav>
         <div class="tools">
           <button class="pill icon" id="theme" type="button" aria-label="ໂໝດມືດ / ແຈ້ງ · Dark / light mode"></button>
+          <!-- The language in use is the bright one (landing.css). -->
           <button class="pill" id="lang" type="button" aria-label="ພາສາ / Language">
-            ລາວ / EN
+            <span class="l-lo">ລາວ</span><span class="l-sep">/</span><span class="l-en">EN</span>
             <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
           </button>
           <a class="pill solid" href="https://rapidepi.rapidewms.workers.dev/" data-app data-t="nav.signin">ເຂົ້າສູ່ລະບົບ</a>
@@ -142,7 +158,11 @@
         <h2 data-t="svc.title">ສິ່ງທີ່ RAPIDÉ POS-IMS ເຮັດໃຫ້ຮ້ານຂອງທ່ານ</h2>
         <div class="grid">
           <article class="card">
-            <span class="ico">₭</span>
+            <span class="ico"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" />
+                <rect x="4" y="14" width="6" height="6" rx="1" /><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 20v0M20 14v0" /></svg
+            ></span>
             <h3 data-t="svc.till.h">ໜ້າຂາຍ ແລະ QR ທະນາຄານ</h3>
             <p data-t="svc.till.p">
               ສະແກນບາໂຄດ ຫຼື ຄົ້ນຫາຊື່ສິນຄ້າ, ຮັບເງິນສົດ ຫຼື ເງິນໂອນ. QR ທະນາຄານຂອງຮ້ານສະແດງຍອດເງິນໃຫ້ລູກຄ້າສະແກນ
@@ -150,7 +170,9 @@
             </p>
           </article>
           <article class="card">
-            <span class="ico">▥</span>
+            <span class="ico"
+              ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6v12M7 6v12M10 6v12M13 6v12M15.5 6v12M18 6v12M20 6v12" /></svg
+            ></span>
             <h3 data-t="svc.stock.h">ສະຕັອກ ແລະ ບາໂຄດ</h3>
             <p data-t="svc.stock.p">
               ຮັບ ແລະ ສົ່ງສິນຄ້າດ້ວຍກ້ອງໂທລະສັບ ຫຼື ເຄື່ອງສະແກນ USB. ຮອງຮັບສິນຄ້າເປັນແກັດ, ລາຄາຂາຍສົ່ງ ແລະ
@@ -158,28 +180,39 @@
             </p>
           </article>
           <article class="card">
-            <span class="ico">⏳</span>
+            <span class="ico"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M8 3v4M16 3v4M8 14h2M12 14h2M8 17h2" /></svg
+            ></span>
             <h3 data-t="svc.exp.h">ວັນໝົດອາຍຸ</h3>
             <p data-t="svc.exp.p">
               ເບິ່ງສິນຄ້າທີ່ໃກ້ໝົດອາຍຸກ່ອນ, ຫຼຸດລາຄາສະເພາະລອດນັ້ນ ແລະ ຕັດສິນຄ້າໝົດອາຍຸອອກໄດ້ໃນກົດດຽວ.
             </p>
           </article>
           <article class="card">
-            <span class="ico">⚡</span>
+            <span class="ico"
+              ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.2 9.5 4.25 4.25 0 0 0 7 18z" /></svg
+            ></span>
             <h3 data-t="svc.off.h">ຂາຍໄດ້ເມື່ອເນັດຂາດ</h3>
             <p data-t="svc.off.p">
               ເນັດຂາດກໍ່ຂາຍຕໍ່ໄດ້. ເມື່ອເນັດກັບມາ, ທຸກເຄື່ອງຈະສົ່ງການຂາຍຂຶ້ນລະບົບເອງ ແລະ ບໍ່ມີການຂາຍຊໍ້າ.
             </p>
           </article>
           <article class="card">
-            <span class="ico">⇄</span>
+            <span class="ico"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="2" y="5" width="14" height="10" rx="1.5" /><path d="M6 19h6M9 15v4" /><rect x="17" y="9" width="5" height="11" rx="1" /></svg
+            ></span>
             <h3 data-t="svc.multi.h">ຫຼາຍເຄື່ອງ, ຂໍ້ມູນດຽວກັນ</h3>
             <p data-t="svc.multi.p">
               ໂທລະສັບ, ແທັບເລັດ ແລະ ຄອມ ເຫັນສະຕັອກດຽວກັນທັນທີ. ເຈົ້າຂອງຮ້ານ ແລະ ພະນັກງານ ມີສິດໃຊ້ງານຕ່າງກັນ.
             </p>
           </article>
           <article class="card">
-            <span class="ico">▤</span>
+            <span class="ico"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg
+            ></span>
             <h3 data-t="svc.rep.h">ລາຍງານ ແລະ ໃບບິນ</h3>
             <p data-t="svc.rep.p">
               ຍອດຂາຍມື້ນີ້ ແລະ ມູນຄ່າສະຕັອກ. ສົ່ງອອກເປັນ PDF, Excel ຫຼື CSV, ພິມໃບບິນ 58 ມມ ຫຼື A4.
