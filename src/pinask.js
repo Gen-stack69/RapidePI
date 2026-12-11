@@ -5,7 +5,7 @@ import { state } from "./data/state.js";
 import * as store from "./data/store.js";
 import { t } from "./i18n/index.js";
 import { fmt } from "./lib/util.js";
-import { needsPin, validPin, tryPin, remembered, lockedFor, triesLeft } from "./lib/pin.js";
+import { pinChecked, validPin, tryPin, remembered, lockedFor, triesLeft } from "./lib/pin.js";
 
 // What this device remembers for the signed-in person (right PIN, wrong tries).
 export function pinBox() {
@@ -44,7 +44,8 @@ export function pinField(kind) {
 /** "" when the action may go ahead, else what to say (the form stays open).
  * v: the form's values; ctx: { short, value } for a delivery. */
 export async function pinCheck(v, kind, ctx = {}) {
-  if (!needsPin(state.settings, kind, ctx)) return "";
+  // a PIN typed is always checked, even where none is needed
+  if (!pinChecked(state.settings, kind, ctx, v.pin)) return "";
   const box = pinBox();
   if (remembered(box)) return "";
   const rec = store.myPin();

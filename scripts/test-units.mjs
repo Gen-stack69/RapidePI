@@ -503,6 +503,10 @@ await ok("manager PIN: asked by risk", async () => {
   eq(needsPin(over, "approve", { value: 499999 }), false, "under the amount");
   eq(needsPin(over, "approve", { value: 500000 }), true, "at the amount");
   eq(needsPin({ pin_on: true, pin_over: 0 }, "approve", { value: 0 }), true, "0: every delivery");
+  const { pinChecked } = await import("../src/lib/pin.js");
+  eq(pinChecked(on, "approve", { value: 1 }, ""), false, "a complete, cheap delivery with the PIN box empty: not checked");
+  eq(pinChecked(on, "approve", { value: 1 }, "121212"), true, "but a PIN typed there is checked (a wrong one is refused)");
+  eq(pinChecked(off, "out", {}, "1234"), true, "typed with the setting off: checked too");
 });
 await ok("manager PIN: remembered 5 minutes, 5 wrong tries lock it", async () => {
   const P = await import("../src/lib/pin.js");

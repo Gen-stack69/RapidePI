@@ -51,6 +51,11 @@ export function needsPin(settings, kind, { short = false, value = 0 } = {}) {
   return short || (over != null && over !== "" && +value >= +over);
 }
 
+/** Is the PIN checked this time? When the action needs it, and also whenever
+ * one was typed: a wrong PIN is never let through, even where none is needed
+ * (a complete, cheap delivery), or typing any number would look like it worked. */
+export const pinChecked = (settings, kind, ctx, typed) => needsPin(settings, kind, ctx) || String(typed ?? "").trim() != "";
+
 // ---------- this device: remembered, wrong tries ----------
 // box: { get(k), set(k, v) } for one user (see deviceBox in main.js).
 
