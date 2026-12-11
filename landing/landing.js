@@ -98,7 +98,7 @@ const EN = {
   "plan.pro.staff": "Up to 10 staff",
   "plan.max.who": "For the biggest shops",
   "plan.max.dev": "Up to 10 devices selling at once",
-  "plan.max.items": "Up to 50,000 products",
+  "plan.max.items": "Up to 25,000 products",
   "plan.max.staff": "Up to 30 staff",
   "price.note":
     "Paid monthly by bank QR transfer. If you don't renew, the shop becomes view-only and your data is never deleted.",

@@ -159,7 +159,7 @@ Each plan limits tills, products, staff and product photos:
 | Trial | 2 | 2,000 | 3 | 500 |
 | Plus (350,000 ₭/month) | 1 | 2,000 | 3 | 500 |
 | Pro (450,000 ₭/month) | 4 | 10,000 | 10 | 3,000 |
-| Max (500,000 ₭/month) | 10 | 50,000 | 30 | 10,000 |
+| Max (500,000 ₭/month) | 10 | 25,000 | 30 | 10,000 |
 
 Small shop and Minimart (011/023) are no longer sold since 038; old payments still name them.
 

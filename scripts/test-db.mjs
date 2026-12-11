@@ -2409,7 +2409,7 @@ await ok("the plans on sale are Plus, Pro and Max, with their prices and limits"
   const r = (await as(R2, "select code, price_kip, max_tills, max_items, max_staff, max_photos from plans where active order by sort")).rows;
   eq(
     r.map((p) => [p.code, p.price_kip, p.max_tills, p.max_items, p.max_staff, p.max_photos].join(":")).join(),
-    "plus:350000:1:2000:3:500,pro:450000:4:10000:10:3000,max:500000:10:50000:30:10000",
+    "plus:350000:1:2000:3:500,pro:450000:4:10000:10:3000,max:500000:10:25000:30:10000",
     "plans",
   );
 });
@@ -2425,7 +2425,7 @@ await ok("paying for Max charges its price and gives the shop Max's limits", asy
   eq(p.amount_kip, 1000000, "two months");
   await as(Z, "select approve_payment($1)", [p.id]);
   const s = await raw("select max_tills, max_items, max_staff, max_photos from shops where id = $1", [shopR]);
-  eq([s.max_tills, s.max_items, s.max_staff, s.max_photos].join(), "10,50000,30,10000", "limits");
+  eq([s.max_tills, s.max_items, s.max_staff, s.max_photos].join(), "10,25000,30,10000", "limits");
 });
 
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
