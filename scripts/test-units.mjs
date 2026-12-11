@@ -399,6 +399,88 @@ await ok("only-what-changed: merged rows replace, join and leave", async () => {
   eq(server.items[0].qty, 5, "the old copy is untouched");
 });
 
+// The copy on the device is saved row by row (cache.js): after a change only
+// the changed rows, not the whole shop again.
+const phoneCopy = () => {
+  const NOW = Date.parse("2026-12-11T12:00:00Z"),
+    at = (d) => new Date(NOW - d * 864e5).toISOString();
+  const before = {
+    shop: { id: "shopR", name: "R" },
+    items: [{ id: "a", sku: "A", qty: 5 }, { id: "b", sku: "B", qty: 1 }, { id: "c", sku: "C", qty: 2 }],
+    lots: [{ id: "l1", item_id: "a", expiry: "2027-01-01", qty: 5 }],
+    ulots: [{ id: "u1", item_id: "b", expiry: null, batch: "X", qty: 1, created_at: at(3) }],
+    movements: [{ id: "m-old", created_at: at(40) }, { id: "m1", created_at: at(1) }],
+    sales: [{ id: "s1", created_at: at(1), status: "done" }],
+    saleLines: [{ id: "sl1", sale_id: "s1", created_at: at(1) }],
+    orders: [], orderLines: [], tills: [{ id: "t1", created_at: at(9) }], packs: [], packReceipts: [], customers: [],
+    locations: [], places: [], transfers: [], returns: [], waiting: [],
+    settings: { vat_rate: 10 },
+    cursor: "c1",
+  };
+  return { NOW, at, before };
+};
+
+await ok("phone copy: after a change only the parts it touched are saved", async () => {
+  const { mergeChanges, partDiff, allParts } = await import("../src/data/delta.js");
+  const { NOW, at, before } = phoneCopy();
+  // a big shop: 2,000 products
+  before.items = Array.from({ length: 2000 }, (_, i) => ({ id: "it" + i, sku: "S" + String(i).padStart(4, "0"), qty: 5 }));
+  // a sale on another till: one product's stock, one sale and its line; a
+  // batch gets its date; m-old is now past 30 days; a product is deleted
+  const after = mergeChanges(
+    before,
+    {
+      items: [{ id: "it7", sku: "S0007", qty: 4 }],
+      lots: [{ id: "u1", item_id: "b", expiry: "2027-03-01", batch: "X", qty: 1, created_at: at(3) }],
+      sales: [{ id: "s2", created_at: at(0), status: "done" }],
+      sale_lines: [{ id: "sl2", sale_id: "s2", created_at: at(0) }],
+      deleted: [{ t: "items", id: "it9" }],
+    },
+    NOW,
+  );
+  eq(after.tills === before.tills, true, "a list nothing happened to is the same list");
+  const d = partDiff(before, after),
+    lists = (L) => [...new Set(L.map(([k]) => k))].sort().join();
+  eq(lists(d.put), "items,lots,movements,saleLines,sales", "saved: the parts of the changed lists only");
+  // only a product's stock changed (the usual sale): one part, and not the order
+  const sale = partDiff(before, mergeChanges(before, { items: [{ id: "it7", sku: "S0007", qty: 4 }] }, NOW));
+  eq(sale.put.filter(([k]) => k == "items").map(([, p]) => (p == "order" ? p : "part")).join(), "part", "one product changed: one part saved, no order");
+  const itemRows = d.put.filter(([k, p]) => k == "items" && p != "order").reduce((n, [, , rows]) => n + rows.length, 0);
+  eq(itemRows > 0 && itemRows < 100, true, `products saved: ${itemRows} of 2,000, not all`);
+  eq(d.put.some(([k, , rows]) => k == "items" && rows.some((r) => r.id == "it7" && r.qty == 4)), true, "the changed product is in what is saved");
+  eq(!d.put.some(([, , rows]) => rows.some((r) => r.id == "it9")), true, "the deleted product is not");
+  eq(d.put.some(([k]) => k == "movements") || d.del.some(([k]) => k == "movements"), true, "the part that lost m-old (past 30 days) is saved too");
+  const same = partDiff(after, after);
+  eq(same.put.length + same.del.length, 0, "nothing changed, nothing saved");
+  eq(allParts(after).length < 200, true, "a whole copy is a few parts, not one record per row");
+});
+
+await ok("phone copy: saved in parts, it opens exactly as it was", async () => {
+  const C = await import("../src/data/cache.js");
+  const { mergeChanges, partDiff, allParts, fromParts } = await import("../src/data/delta.js");
+  const { NOW, at, before } = phoneCopy();
+  const after = mergeChanges(
+    before,
+    { items: [{ id: "b", sku: "B", qty: 0 }, { id: "d", sku: "D", qty: 7 }], lots: [{ id: "u2", item_id: "d", expiry: null, batch: "Y", qty: 7, created_at: at(0) }], deleted: [{ t: "lots", id: "l1" }] },
+    NOW,
+  );
+  await C.saveParts("shopR", { put: allParts(before), all: true }, { v: 6, cursor: "c1" });
+  await C.saveParts("shopR", partDiff(before, after), { v: 6, cursor: "c2" });
+  // another shop's parts are kept apart
+  await C.saveParts("shopOther", { put: [["items", 0, [{ id: "z", sku: "Z" }]]], all: true }, { v: 6 });
+  const back = fromParts(await C.loadParts("shopR")),
+    ids = (c) => ["items", "lots", "ulots", "movements", "sales", "saleLines", "tills"].map((k) => k + "=" + c[k].map((r) => r.id + (r.qty ?? "")).join("|")).join(" ");
+  eq(ids(back), ids(after), "the same rows, in the same order");
+  eq((await C.get("snap", "shopR")).cursor, "c2", "the head moved on with the rows");
+  // a whole new copy replaces the old parts
+  await C.saveParts("shopR", { put: [["items", 3, [{ id: "n", sku: "N" }]]], all: true }, { v: 6, cursor: "c3" });
+  eq(fromParts(await C.loadParts("shopR")).items.map((i) => i.id).join(), "n", "whole copy replaced");
+  eq((await C.loadParts("shopOther")).length, 1, "the other shop untouched");
+  // a saved order that doesn't match the rows is not trusted: the list is sorted
+  const odd = fromParts([["items", 1, [{ id: "y", sku: "B" }, { id: "x", sku: "A" }]], ["items", "order", ["y", "x", "w"]]]);
+  eq(odd.items.map((i) => i.sku).join(), "A,B", "sorted when the order doesn't match");
+});
+
 await ok("invite links go to the right site", async () => {
   const { inviteLink } = await import("../src/lib/invite.js");
   eq(inviteLink("ABCD2345", "cashier"), "https://cashier.rapidewms.workers.dev/#join=ABCD2345", "cashier");
