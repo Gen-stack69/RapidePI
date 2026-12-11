@@ -2400,5 +2400,33 @@ await ok("a delivery scanned 40 days ago and checked now comes down to the other
   eq(c.deliveries_waiting.filter((x) => x.client_id == "wt-old-0001").map((x) => x.status).join(), "done", "in the delta");
 });
 
+// ---------- 038: the plans become Plus, Pro and Max ----------
+console.log("\nPlus, Pro and Max (038)");
+// a request made before 038, at the old Minimart price, still waiting
+const oldPay = await one(R1, "select * from request_payment($1, 'mini', 1)", [shopR]);
+await applyMigration(db, "038_plus_pro_max.sql");
+await ok("the plans on sale are Plus, Pro and Max, with their prices and limits", async () => {
+  const r = (await as(R2, "select code, price_kip, max_tills, max_items, max_staff, max_photos from plans where active order by sort")).rows;
+  eq(
+    r.map((p) => [p.code, p.price_kip, p.max_tills, p.max_items, p.max_staff, p.max_photos].join(":")).join(),
+    "plus:350000:1:2000:3:500,pro:450000:4:10000:10:3000,max:500000:10:25000:30:10000",
+    "plans",
+  );
+});
+await rejects("Small shop can no longer be bought", () => as(R1, "select request_payment($1, 'small', 1)", [shopR]));
+await rejects("Minimart can no longer be bought", () => as(R1, "select request_payment($1, 'mini', 1)", [shopR]));
+await ok("a request made before 038 at the old price can still be approved", async () => {
+  eq(oldPay.amount_kip, 250000, "old price");
+  await as(Z, "select approve_payment($1)", [oldPay.id]);
+  eq((await raw("select max_tills m from shops where id = $1", [shopR])).m, 4, "Minimart tills");
+});
+await ok("paying for Max charges its price and gives the shop Max's limits", async () => {
+  const p = await one(R1, "select * from request_payment($1, 'max', 2)", [shopR]);
+  eq(p.amount_kip, 1000000, "two months");
+  await as(Z, "select approve_payment($1)", [p.id]);
+  const s = await raw("select max_tills, max_items, max_staff, max_photos from shops where id = $1", [shopR]);
+  eq([s.max_tills, s.max_items, s.max_staff, s.max_photos].join(), "10,25000,30,10000", "limits");
+});
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

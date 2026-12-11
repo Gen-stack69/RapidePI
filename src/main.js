@@ -32,6 +32,7 @@ import * as scanner from "./scanner.js";
 import dash, { ui as dashUi } from "./views/dash.js";
 import inv, { ui as invUi, rows as invRows, shown as invShown } from "./views/inv.js";
 import { ui as expUi, lists as expLists } from "./views/exp.js";
+import { STEP } from "./lib/more.js";
 import ord, { ordUi } from "./views/ord.js";
 import scan, { countPanel } from "./views/scan.js";
 import * as count from "./lib/count.js";
@@ -102,7 +103,7 @@ const CASHIER_VIEWS = ["pos", "inv", "scan", "sys"];
 const CASHIER_ACTS = new Set([
   ...["posAdd", "posInc", "posDec", "posDel", "posCut", "posClear", "posMethod", "posQrBig", "posQuick"],
   ...["posCharge", "posReceipt", "posPrint", "rcptPaper", "posCam", "closeDlg"],
-  ...["invBatches", "quickScan", "scanView", "camOn", "camOff", "syncNow", "retryFailed"],
+  ...["invBatches", "invMore", "quickScan", "scanView", "camOn", "camOff", "syncNow", "retryFailed"],
   // scanning goods onto the list to be checked (036), when the shop does that
   "readDate",
   ...["switchShop", "registerTill", "signOut", "lang", "theme", "install", "top"],
@@ -1454,7 +1455,18 @@ const A = {
     expUi.tab = "exp";
     expUi.q = el.dataset.sku || "";
     expUi.view = "date";
+    expUi.more = {};
     go("exp");
+  },
+  // Long lists: the next rows (lib/more.js); only the list is redrawn, so the page stays where it is.
+  invMore() {
+    invUi.n += STEP;
+    $("#tb").innerHTML = invRows(state);
+  },
+  expMore(el) {
+    const k = el.dataset.k;
+    expUi.more[k] = (expUi.more[k] || STEP) + STEP;
+    $("#expl").innerHTML = expLists(state);
   },
   // Expiry & waiting: the two tabs, and the links to the waiting list (036)
   expTab(el) {
@@ -1797,14 +1809,17 @@ scanner.scanUi.counted = () => drawCount();
 const INPUT = {
   search(el) {
     invUi.q = el.value;
+    invUi.n = STEP;
     $("#tb").innerHTML = invRows(state);
   },
   expSearch(el) {
     expUi.q = el.value;
+    expUi.more = {};
     $("#expl").innerHTML = expLists(state);
   },
   expView(el) {
     expUi.view = el.value;
+    expUi.more = {};
     $("#expl").innerHTML = expLists(state);
   },
   conv,
@@ -1839,6 +1854,7 @@ const INPUT = {
   lang: (el) => switchLang(el.value),
   invFilter(el) {
     invUi.f = el.value;
+    invUi.n = STEP;
     $("#tb").innerHTML = invRows(state);
   },
   dashCur(el) {
@@ -1850,6 +1866,7 @@ const INPUT = {
   },
   invSort(el) {
     invUi.s = el.value;
+    invUi.n = STEP;
     $("#tb").innerHTML = invRows(state);
   },
   pos: (el) => till.typed(el),

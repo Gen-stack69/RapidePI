@@ -245,7 +245,7 @@ When a function gains arguments, a new version is added beside the old one, the 
 
 **Billing** (011_billing.sql): the owner pays from Shop & backup → Subscription, to Rapide's bank QR with the amount and a reference filled in, and taps "I've paid". A Rapide admin approves it on the Admin screen and the shop is extended at once. Make an account an admin once, in the SQL Editor: `insert into platform_admins (user_id) select id from auth.users where email = 'you@example.com';`. Set Rapide's bank QR on the Admin screen.
 
-The old **manual** way still works, run in the SQL Editor. `max_tills` is how many devices may sell, and it is what the plan is priced on: Small shop 1, Minimart 4 (3 tills + a PC); a trial gets 2.
+The old **manual** way still works, run in the SQL Editor. `max_tills` is how many devices may sell, and it is what the plan is priced on: Plus 1, Pro 4, Max 10 (038); a trial gets 2.
 ```sql
 update shops set plan = 'paid', plan_until = now() + interval '1 month', max_tills = 4 where name = 'Shop name';
 ```
@@ -297,7 +297,7 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 | Frontend | Vanilla JS + Vite | Reuses the original code; no framework rewrite |
 | Hosting | Cloudflare Workers (workers.dev) | Free, HTTPS (needed for the camera); Pages was dropped because Lao Telecom blocks `*.pages.dev` |
 | Billing | Bank QR transfer + screenshot, approved by a Rapide admin in the app | Stripe/PayPal don't pay out to Lao merchants |
-| Plans (price to validate) | 14-day trial, then Small shop (1 till) or Minimart (4 tills), ~150,000–250,000 ₭/month | Test in customer interviews |
+| Plans (price to validate) | 14-day trial, then Plus (1 device) 350,000, Pro (4) 450,000 or Max (10) 500,000 ₭/month (038) | Test in customer interviews |
 | Language | Lao + English (done) | Main advantage over foreign apps |
 | Apps | One installable PWA, plus a cashier build of the same code | No app-store or `.exe` signing; one codebase |
 

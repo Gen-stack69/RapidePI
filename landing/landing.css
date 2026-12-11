@@ -27,7 +27,6 @@
   --qr-panel: #221a38;
   --blob: rgba(124, 58, 237, 0.28);
   --blob-2: rgba(167, 139, 250, 0.14);
-  --strip-bg: #161125;
   --hover-bg: #7c3aed; /* a button under the pointer */
   --press-shade: rgba(124, 58, 237, 0.55); /* while pressed: the same purple, lighter */
   --press-on: #fff;
@@ -60,7 +59,6 @@
     --qr-panel: #f1ebf8;
     --blob: rgba(124, 77, 187, 0.42);
     --blob-2: rgba(196, 176, 224, 0.4);
-    --strip-bg: #ffffff;
     --hover-bg: #5b21b6;
     --press-shade: rgba(91, 33, 182, 0.22);
     --press-on: #3b0f75;
@@ -93,7 +91,6 @@
   --qr-panel: #f1ebf8;
   --blob: rgba(124, 77, 187, 0.42);
   --blob-2: rgba(196, 176, 224, 0.4);
-  --strip-bg: #ffffff;
   --hover-bg: #5b21b6;
   --press-shade: rgba(91, 33, 182, 0.22);
   --press-on: #3b0f75;
@@ -206,6 +203,7 @@ svg {
   letter-spacing: -0.01em;
   margin-right: auto;
   font-family: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  white-space: nowrap;
 }
 .mark {
   width: 36px;
@@ -271,11 +269,6 @@ svg {
   width: 18px;
   height: 18px;
 }
-.pill .chev {
-  width: 14px;
-  height: 14px;
-  stroke-width: 2.2;
-}
 .pill:hover {
   border-color: var(--press-line);
 }
@@ -284,6 +277,17 @@ svg {
   color: var(--solid-text);
   border-color: transparent;
   padding: 0 16px;
+}
+/* The language button: the one in use is bright, the other dim. */
+#lang .l-lo,
+#lang .l-en,
+#lang .l-sep {
+  opacity: 0.45;
+}
+html[lang="lo"] #lang .l-lo,
+html[lang="en"] #lang .l-en {
+  opacity: 1;
+  color: var(--accent);
 }
 
 /* ---------- hero ---------- */
@@ -497,9 +501,10 @@ h1 em {
     opacity 0.45s,
     transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
+/* Not scanned yet: faint, so the till never looks like an empty box. */
 .mock.play .row:not(.total),
 .mock.play .mock-pay {
-  opacity: 0;
+  opacity: 0.18;
   transform: translateX(-14px);
 }
 .mock.play .row.on,
@@ -555,47 +560,6 @@ h1 em {
   transform: none;
 }
 
-/* ---------- feature strip ---------- */
-.strip-wrap {
-  width: min(1520px, 100% - 32px);
-  margin-bottom: 40px;
-}
-.strip {
-  list-style: none;
-  margin: 0;
-  padding: 14px 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border: 1px solid var(--card-line);
-  border-radius: 999px;
-  background: var(--strip-bg);
-  box-shadow: 0 10px 30px -22px rgba(76, 29, 149, 0.35);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.strip::-webkit-scrollbar {
-  display: none;
-}
-.strip li {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 6px 22px;
-  white-space: nowrap;
-  color: var(--soft);
-  font-size: 15px;
-}
-.strip li + li {
-  border-left: 1px solid var(--line);
-}
-.strip svg {
-  width: 22px;
-  height: 22px;
-  color: var(--accent);
-  flex: none;
-}
-
 /* ---------- sections ---------- */
 .block {
   width: min(1180px, 100% - 32px);
@@ -613,6 +577,7 @@ html[lang="lo"] h2 {
   letter-spacing: 0;
 }
 h2 + .grid,
+h2 + p.center + .grid,
 h2 + ol {
   margin-top: 36px;
 }
@@ -668,8 +633,10 @@ h3 {
   border-radius: 13px;
   background: var(--chip-bg);
   color: var(--accent);
-  font-size: 20px;
-  font-weight: 700;
+}
+.ico svg {
+  width: 24px;
+  height: 24px;
 }
 /* Hovering a card: only the card lights up a little, the icon stays still. */
 
@@ -743,19 +710,6 @@ h3 {
 .plan.pop {
   border: 2px solid var(--primary);
   box-shadow: var(--shadow);
-}
-.badge {
-  position: absolute;
-  top: -14px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 4px 14px;
-  border-radius: 999px;
-  background: var(--primary);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
 }
 .who {
   margin: 0 0 14px;
@@ -950,7 +904,8 @@ details[open] p {
   transition-duration: 0.08s;
 }
 
-/* ---------- reveal on scroll (landing.js adds .reveal and .in) ---------- */
+/* ---------- reveal on scroll (landing.js adds .reveal and .in, and removes
+   both once the item is in place, so hovers use the card's own timing) ---------- */
 .reveal {
   opacity: 0;
   transform: translateY(26px);
@@ -963,10 +918,6 @@ details[open] p {
 .reveal.in {
   opacity: 1;
   transform: none;
-}
-.card.reveal.in:hover,
-.plan.reveal.in:hover {
-  transform: translateY(-5px);
 }
 
 /* ---------- smaller screens ---------- */
@@ -987,9 +938,11 @@ details[open] p {
   .steps ol {
     grid-template-columns: 1fr 1fr;
   }
-  .strip {
-    justify-content: flex-start;
-    border-radius: 20px;
+  /* Two columns: an odd last card takes the whole row instead of sitting alone. */
+  .grid > :last-child:nth-child(odd),
+  .steps li:last-child:nth-child(odd),
+  .plans > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }
 @media (max-width: 640px) {
@@ -1015,10 +968,9 @@ details[open] p {
     padding: 0 10px;
     font-size: 13px;
   }
-  .pill.icon {
-    width: 36px;
-  }
-  .pill .chev {
+  /* No light/dark button on phones, so the name fits on one line: the page
+     follows the phone's own light/dark setting (or the choice made earlier). */
+  #theme {
     display: none;
   }
   .hero {
@@ -1056,9 +1008,6 @@ details[open] p {
     left: -170px;
     top: 620px;
   }
-  .strip li {
-    padding: 4px 16px;
-  }
 }
 
 /* ---------- reduce motion: show everything still ---------- */
@@ -1079,10 +1028,6 @@ details[open] p {
     opacity: 1;
     transform: none;
   }
-}
-/* "Custom price" is words, not a number: smaller than the prices beside it. */
-.amount b[data-t] {
-  font-size: 26px;
 }
 /* The narrowest phones: the header still fits on one line. */
 @media (max-width: 420px) {

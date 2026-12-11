@@ -14,12 +14,16 @@ import "@fontsource/noto-sans-lao/lao-700.css";
 const CONFIG = {
   // Where "Sign in" and "Start free trial" go: the app's own site.
   app: "https://rapidepi.rapidewms.workers.dev/",
-  prices: { small: 150000, mini: 250000 },
-  // WhatsApp and phone: the full number with country code, e.g. "8562012345678".
-  whatsapp: "",
-  phone: "",
+  prices: { plus: 350000, pro: 450000, max: 500000 },
+  // WhatsApp and phone: the full number with country code. The phone is shown
+  // as written here, so spaces make it easier to read.
+  whatsapp: "+856 20 95 397 739",
+  phone: "+856 20 95 397 739",
+  email: "warehouserapide@gmail.com",
   // The full address of the Facebook page, e.g. "https://www.facebook.com/rapidewms".
-  facebook: "",
+  facebook: "https://www.facebook.com/profile.php?id=61596673807814",
+  // The TikTok account name, without the @.
+  tiktok: "rapide_pos_ims_lao",
   // A try-it-now copy of the app that keeps data in the visitor's browser.
   demo: "https://gen-stack69.github.io/RapidePI/",
 };
@@ -37,7 +41,6 @@ const EN = {
     "Sell faster, keep stock right and know in advance what's about to expire. Works on a phone or a PC, even when the internet drops.",
   "hero.trial": "Start a 14-day free trial",
   "hero.talk": "Talk to us",
-  "hero.fine": "No card needed • Lao and English • Pay by BCEL One / LAPNet QR",
   "mock.title": "Till",
   "mock.i1": "Drinking water 1.5 L × 2",
   "mock.i2": "Beerlao (carton of 24)",
@@ -45,34 +48,29 @@ const EN = {
   "mock.total": "Total",
   "mock.qr": "The customer scans the bank QR, with the total already filled in",
   "mock.paid": "Paid ✓",
-  "mq.1": "Till",
-  "mq.2": "Bank QR",
-  "mq.3": "Barcodes",
-  "mq.4": "Stock",
-  "mq.5": "Expiry dates",
-  "mq.6": "Sells offline",
-  "mq.7": "58 mm receipts",
-  "mq.8": "Excel / PDF reports",
-  "mq.9": "Lao language",
-  "svc.title": "What RAPIDÉ POS-IMS does for your shop",
-  "svc.till.h": "Till and bank QR",
+  "svc.title": "Everything your shop needs, in one app",
+  "svc.lead": "Faster sales, stock you can trust and fewer losses, from the till to the stockroom.",
+  "svc.till.h": "Serve every customer in seconds",
   "svc.till.p":
-    "Scan a barcode or search by name, take cash or a transfer. Your shop's bank QR shows the total for the customer to scan with BCEL One, LDB or JDB.",
-  "svc.stock.h": "Stock and barcodes",
+    "Scan a barcode or search by name and the total is ready. Customers pay cash or scan your shop's bank QR with their banking app, the amount already filled in. No typing, no mistakes.",
+  "svc.stock.h": "Know exactly what's on your shelves",
   "svc.stock.p":
-    "Receive and ship goods with a phone camera or a USB scanner. Handles cartons, wholesale prices and low-stock alerts.",
-  "svc.exp.h": "Expiry dates",
-  "svc.exp.p": "See what expires soonest first, mark one batch down, and write off expired stock in one tap.",
-  "svc.off.h": "Sells when the internet drops",
+    "Receive deliveries with a phone camera or a USB scanner. Sell by the piece or by the carton, set wholesale prices, and get a warning before a best-seller runs out.",
+  "svc.exp.h": "Stop losing money to expired goods",
+  "svc.exp.p":
+    "See what expires first, mark down just that batch so it sells in time, and clear out anything expired in one tap.",
+  "svc.off.h": "Keep selling, even when the internet drops",
   "svc.off.p":
-    "Keep selling with no connection. When it's back, every device sends its sales by itself, and nothing is sold twice.",
-  "svc.multi.h": "Many devices, one set of data",
-  "svc.multi.p": "Phones, tablets and PCs see the same stock straight away. Owners and staff get different rights.",
-  "svc.rep.h": "Reports and receipts",
-  "svc.rep.p": "Today's sales and stock value. Export to PDF, Excel or CSV, and print receipts on 58 mm or A4.",
+    "With no connection, the till carries on as normal. When the internet is back, every sale is sent up by itself, and none is ever counted twice.",
+  "svc.multi.h": "Every device, the same numbers",
+  "svc.multi.p":
+    "Phones, tablets and PCs see the same stock the moment it changes. Staff only get the rights you give them, and you see who sold what and every cancelled sale.",
+  "svc.rep.h": "Know how your shop is doing, any day",
+  "svc.rep.p":
+    "Sales and stock value at a glance, for any dates you pick. Export to PDF, Excel or CSV, and print receipts on 58 mm or A4.",
   "help.title": "We help you get started",
   "help.import.h": "We import your data",
-  "help.import.p": "Send us your Excel file or Loyverse export and we help import your products and past sales.",
+  "help.import.p": "Send us your Excel file or an export from your old system and we help import your products and past sales.",
   "help.train.h": "Training",
   "help.train.p": "We train you and your staff until the till and receiving goods feel easy.",
   "help.support.h": "Support in Lao",
@@ -86,44 +84,39 @@ const EN = {
   "how.3.p": "Open the till on a phone or a PC and take payments right away.",
   "price.title": "Clear prices, paid monthly",
   "price.lead": "Every plan has every feature. Try it free for 14 days first, and cancel any time.",
-  "plan.small.h": "Small shop",
-  "plan.small.who": "A shop with one till",
   "plan.month": "₭ / month",
-  "plan.small.f1": "1 till (phone, tablet or PC)",
-  "plan.small.f2": "Up to 2,000 products · 3 staff",
-  "plan.all": "Till, stock, expiry dates, reports",
-  "plan.offline": "Sells when the internet drops",
+  "plan.all": "Every feature: till, stock, expiry dates, reports, selling offline",
   "plan.help": "Help importing products, and training",
   "plan.start": "Start free trial",
-  "plan.pop": "Most popular",
-  "plan.mini.h": "Minimart",
-  "plan.mini.who": "A shop with several tills",
-  "plan.mini.f1": "Up to 4 devices (3 tills + 1 PC)",
-  "plan.mini.f2": "Up to 10,000 products · 10 staff",
-  "plan.staff": "Separate rights for staff and owner",
-  "plan.big.h": "Warehouse or several branches",
-  "plan.big.who": "More than 4 devices, or several shops",
-  "plan.big.price": "Custom price",
-  "plan.big.f1": "As many devices as you need",
-  "plan.big.f2": "Help with setup and moving all your data",
-  "plan.contact": "Contact us",
+  "plan.plus.who": "For a shop with one till",
+  "plan.plus.dev": "1 device selling (phone, tablet or PC)",
+  "plan.plus.items": "Up to 2,000 products",
+  "plan.plus.staff": "Up to 3 staff",
+  "plan.pro.who": "For a busy shop with several tills",
+  "plan.pro.dev": "Up to 4 devices selling at once",
+  "plan.pro.items": "Up to 10,000 products",
+  "plan.pro.staff": "Up to 10 staff",
+  "plan.max.who": "For the biggest shops",
+  "plan.max.dev": "Up to 10 devices selling at once",
+  "plan.max.items": "Up to 25,000 products",
+  "plan.max.staff": "Up to 30 staff",
   "price.note":
-    "Paid monthly by BCEL One or LAPNet QR. If you don't renew, the shop becomes view-only and your data is never deleted.",
+    "Paid monthly by bank QR transfer. If you don't renew, the shop becomes view-only and your data is never deleted.",
   "faq.title": "Frequently asked questions",
   "faq.net.q": "Do I need the internet all the time?",
   "faq.net.a":
     "No. You need it the first time you open your shop, and to add or edit products. Selling, voiding a sale and receiving or shipping goods work with no internet, and are sent up by themselves when it's back.",
   "faq.dev.q": "Which devices does it work on?",
   "faq.dev.a":
-    "Android phones or iPhones, tablets, and Windows PCs with Chrome, Edge or Safari. It installs like an app. USB or Bluetooth barcode scanners and 58 mm receipt printers work with it.",
+    "Android phones or iPhones, tablets, and Windows PCs with Chrome or Edge. It installs like an app. USB or Bluetooth barcode scanners and 58 mm receipt printers work with it.",
   "faq.pay.q": "How do I pay?",
-  "faq.pay.a": "By monthly transfer with BCEL One or LAPNet QR. We activate your shop once the payment arrives.",
+  "faq.pay.a": "By monthly transfer with a bank QR. We activate your shop once the payment arrives.",
   "faq.trial.q": "What happens after the 14-day trial?",
   "faq.trial.a":
     "If you haven't paid yet, the shop becomes view-only: you can still see and export your data, and nothing is deleted. As soon as you pay, you carry on where you left off.",
   "faq.safe.q": "Is my shop's data safe?",
   "faq.safe.a": "Each shop sees only its own data. You can export and back up all of it as a ZIP file at any time.",
-  "faq.move.q": "Can I move over from Loyverse or Excel?",
+  "faq.move.q": "Can I move over from another system or Excel?",
   "faq.move.a":
     "Yes. Import products and past sales from a CSV or Excel file, or send us the file and we'll help.",
   "contact.title": "Want a demo, or have a question?",
@@ -168,10 +161,17 @@ function contacts() {
   }
   if (CONFIG.phone) {
     const d = digits(CONFIG.phone);
-    out.push(`<a class="chip" href="tel:+${d}">${say("contact.phone")} · +${d}</a>`);
+    out.push(`<a class="chip" href="tel:+${d}">${say("contact.phone")} · ${CONFIG.phone}</a>`);
+  }
+  if (CONFIG.email) {
+    out.push(`<a class="chip" href="mailto:${CONFIG.email}">${CONFIG.email}</a>`);
   }
   if (/^https:\/\//.test(CONFIG.facebook)) {
     out.push(`<a class="chip fb" href="${CONFIG.facebook}" target="_blank" rel="noopener">${say("contact.fb")}</a>`);
+  }
+  if (CONFIG.tiktok) {
+    const href = `https://www.tiktok.com/@${encodeURIComponent(CONFIG.tiktok)}`;
+    out.push(`<a class="chip" href="${href}" target="_blank" rel="noopener">TikTok</a>`);
   }
   document.getElementById("contacts").innerHTML = out.length ? out.join("") : `<p class="muted">${say("contact.none")}</p>`;
 
@@ -192,6 +192,7 @@ function apply() {
   document.title =
     lang == "en" ? "RAPIDÉ POS-IMS — Point of sale and stock for shops in Laos" : "RAPIDÉ POS-IMS — ລະບົບຂາຍໜ້າຮ້ານ ແລະ ສາງສິນຄ້າ";
   contacts();
+  document.documentElement.classList.remove("lang-wait"); // set in index.html's head
 }
 
 for (const a of document.querySelectorAll("[data-app]")) a.href = CONFIG.app;
@@ -228,7 +229,15 @@ function countUp(el, to, ms = 1100, suffix = "") {
 }
 
 // Sections, cards, plans, steps and questions fade up as they scroll in,
-// one after another within the same row.
+// one after another within the same row. Once in place, an item drops the
+// slow, staggered timing, so its hover answers at once like any other.
+function settle(e) {
+  // Only the fade-in counts (.in), not the hiding when .reveal is first added.
+  if (e.target != this || e.propertyName != "opacity" || !this.classList.contains("in")) return;
+  this.classList.remove("reveal", "in");
+  this.style.removeProperty("--d");
+  this.removeEventListener("transitionend", settle);
+}
 if (!still && "IntersectionObserver" in window) {
   const groups = [".block > h2", ".block > p", ".grid", ".steps ol", ".plans", ".faq", ".contacts", ".contact .cta"];
   const items = [];
@@ -238,6 +247,7 @@ if (!still && "IntersectionObserver" in window) {
       kids.forEach((k, i) => {
         k.classList.add("reveal");
         k.style.setProperty("--d", `${Math.min(i, 5) * 0.09}s`);
+        k.addEventListener("transitionend", settle);
         items.push(k);
       });
     }
