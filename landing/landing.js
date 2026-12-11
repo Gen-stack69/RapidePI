@@ -2,10 +2,7 @@
 import "./landing.css";
 // Headings and Latin text: Plus Jakarta Sans, bundled with the site.
 import "@fontsource-variable/plus-jakarta-sans";
-// The same bundled Lao font as the app, so Lao renders the same everywhere.
-import "@fontsource/noto-sans-lao/lao-400.css";
-import "@fontsource/noto-sans-lao/lao-600.css";
-import "@fontsource/noto-sans-lao/lao-700.css";
+// Lao text: Phetsarath OT (landing.css).
 
 // ---------------------------------------------------------------------------
 // Edit these. Prices are in kip per shop per month. A contact left empty ("")
