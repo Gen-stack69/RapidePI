@@ -8,7 +8,7 @@ import { pageAll } from "./page.js";
 import * as apply from "./apply.js";
 import * as Q from "./queue.js";
 import * as C from "./cache.js";
-import { mergeChanges } from "./delta.js";
+import { mergeChanges, sortCopy, allParts, partDiff, fromParts } from "./delta.js";
 import { costFields, packRow, amount, keepOwnerPrices, checkReason, importable, deliveryCost } from "./fields.js";
 import { toJpeg, productJpeg } from "../lib/photo.js";
 
@@ -132,8 +132,8 @@ export async function openShop(m) {
   server = null;
   // This device's copy, if recent: the shop opens from it at once, and only
   // what changed since is downloaded (022). Otherwise the whole shop.
-  const snap = await C.get("snap", state.shop.id).catch(() => null);
-  if (snap?.v == SNAP_V && snap.cursor && snap.role == m.role && Date.now() - new Date(snap.savedAt) < 7 * 864e5) {
+  const snap = await loadCopy(state.shop.id);
+  if (snap?.cursor && snap.role == m.role && Date.now() - new Date(snap.savedAt) < 7 * 864e5) {
     server = snap;
     sentSince = [];
     state.savedAt = snap.savedAt;
@@ -149,8 +149,41 @@ export async function openShop(m) {
 }
 
 // What the copy on the device is made of; a copy from an older app version
-// is downloaded again rather than trusted.
-const SNAP_V = 5;
+// is downloaded again rather than trusted. 6: saved row by row (cache.js).
+const SNAP_V = 6;
+
+// The copy on the device: a small head in "snap" (cursor, settings…) and the
+// rows in parts of a few hundred. After a change only the parts it touched are
+// saved (partDiff), not the whole shop again: at 50,000 products that was about
+// 30 MB after every sale on any till, enough to make a phone's screen stutter.
+let saved = null; // the copy whose rows are on the device now (null: save it whole next time)
+const headOf = (c) => ({
+  shop: c.shop,
+  settings: c.settings,
+  truncated: c.truncated,
+  cursor: c.cursor,
+  role: state.role,
+  savedAt: state.savedAt,
+  v: SNAP_V,
+});
+async function saveCopy(id) {
+  const next = server,
+    diff = saved?.shop.id == id ? partDiff(saved, next) : { put: allParts(next), all: true };
+  try {
+    await C.saveParts(id, diff, headOf(next));
+    saved = next;
+  } catch {
+    saved = null; // not sure what is on the device now: the next save writes it whole
+  }
+}
+/** This shop's copy from the device, or null when there is none (or an older app's). */
+async function loadCopy(id) {
+  const head = await C.get("snap", id).catch(() => null);
+  if (head?.v != SNAP_V) return null;
+  const parts = await C.loadParts(id).catch(() => null);
+  if (!parts) return null;
+  return (saved = { ...head, ...fromParts(parts) });
+}
 
 // Realtime: a change by another device in this shop is a cue to fetch what
 // changed (refresh), never the whole shop. After the connection drops and
@@ -197,7 +230,7 @@ export function refresh() {
     // What this device sent before asking is in the answer now.
     sentSince = sentSince.slice(had);
     state.savedAt = new Date().toISOString();
-    await C.put("snap", id, { ...server, role: state.role, savedAt: state.savedAt, v: SNAP_V }).catch(() => {});
+    await saveCopy(id);
     await rebuild();
     // Only when the tills changed: a device that can't have one (the plan's
     // tills are in use) would otherwise ask again on every refresh.
@@ -287,11 +320,14 @@ export async function reload() {
     truncated: [items, orders, orderLines, movements, sales, saleLines, transfers, returns].some((r) => r.rows.length < r.total),
     cursor: clock?.now || null,
   };
+  // in the order every later change keeps them (delta.js)
+  sortCopy(server);
   sentSince = [];
   state.savedAt = new Date().toISOString();
   // Kept on the device, so the shop opens with no internet, and next time
   // opens from it and downloads only what changed.
-  await C.put("snap", id, { ...server, role: state.role, savedAt: state.savedAt, v: SNAP_V }).catch(() => {});
+  saved = null;
+  await saveCopy(id);
   localStorage["rapidewms.lastShop." + state.user.id] = id;
   await loadPeople();
   await loadBilling();
@@ -434,8 +470,14 @@ export async function removeMember(userId) {
 
 /** Open the last shop this user had, from the copy on this device. */
 export async function openCached() {
-  const id = state.user && localStorage["rapidewms.lastShop." + state.user.id],
-    snap = id && (await C.get("snap", id).catch(() => null));
+  const id = state.user && localStorage["rapidewms.lastShop." + state.user.id];
+  // A copy kept whole by the app before row-by-row saving still opens the
+  // shop with no internet, until the next download replaces it.
+  let snap = id && (await loadCopy(id));
+  if (id && !snap) {
+    const old = await C.get("snap", id).catch(() => null);
+    if (old?.items) snap = old;
+  }
   if (!snap) return false;
   server = snap;
   sentSince = [];
@@ -898,9 +940,25 @@ function applyRecord(db, r) {
 let server = null, // the last copy from the server
   sentSince = []; // records the server has that the copy doesn't yet
 
+// The screens get their own copy of the rows, so the queued work applied on
+// top (apply.js changes rows in place) never touches the server's copy. A row
+// copied last time is used again while nothing was applied on top of it:
+// copying every row after every sale on any till took as long as saving the
+// whole shop. A changed row is a new object (mergeChanges), so it is copied anew.
+let copies = new WeakMap(),
+  copiesClean = true;
+const copyOf = (v) => {
+  if (!Array.isArray(v)) return v && typeof v == "object" ? structuredClone(v) : v;
+  // the rows not copied yet, in one go (much faster than one by one)
+  const fresh = v.filter((r) => !copies.has(r));
+  if (fresh.length) structuredClone(fresh).forEach((c, i) => copies.set(fresh[i], c));
+  return v.map((r) => copies.get(r));
+};
+
 async function rebuild() {
   if (!server || server.shop.id != state.shop?.id) return emit();
-  const s = structuredClone(server);
+  if (!copiesClean) copies = new WeakMap();
+  const s = Object.fromEntries(Object.entries(server).map(([k, v]) => [k, copyOf(v)]));
   Object.assign(state, {
     items: s.items,
     orders: s.orders,
@@ -944,6 +1002,8 @@ async function rebuild() {
       settings: { [state.shop.id]: state.settings },
     };
   for (const r of [...sentSince, ...queue]) applyRecord(db, r);
+  // rows changed in place above can't be used again next time
+  copiesClean = !(sentSince.length + queue.length);
   const newest = (a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
   state.sales.sort(newest);
   state.orders.sort(newest);
