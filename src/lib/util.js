@@ -67,6 +67,10 @@ export function form(title, fields, okLabel = t("btn.save"), note = "", check = 
       return `<select name="${E(f.k)}">${f.options
         .map(([v, l]) => `<option value="${E(v)}"${v == f.value ? " selected" : ""}>${E(l)}</option>`)
         .join("")}</select>`;
+    // The manager PIN (039): digits shown as dots. Not a password box, so the
+    // browser doesn't offer to save it as the account's password.
+    if (f.type == "pin")
+      return `<input name="${E(f.k)}" type="text" class="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" spellcheck="false">`;
     const type = f.type == "expiry" ? "text" : f.type || "text";
     // f.list: suggestions shown while typing (a product picker that searches).
     const list = f.list

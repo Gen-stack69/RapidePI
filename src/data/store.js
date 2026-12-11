@@ -68,6 +68,10 @@ export const {
   changeLotExpiry,
   setLotBatch,
   setUndatedBatch,
+  myPin,
+  loadMyPin,
+  setMyPin,
+  resetPin,
 } = B;
 
 // Back online: send what was done offline, then fetch a fresh copy.

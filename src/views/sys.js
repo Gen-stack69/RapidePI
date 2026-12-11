@@ -140,6 +140,9 @@ function staff(s) {
                 m.role == "cashier" ? "sys.makeManager" : "sys.makeCashier",
               )}</button>`
             : ""
+        }${
+          // a manager's PIN (039): cleared, they set a new one
+          m.role == "staff" ? `<button class="g" data-act="resetPin" data-id="${E(m.user_id)}" data-email="${E(m.email || "")}">${t("pin.reset")}</button>` : ""
         }${m.role != "owner" ? `<button class="g" data-act="removeStaff" data-id="${E(m.user_id)}" data-email="${E(m.email || "")}">${t("sys.remove")}</button>` : ""}</div>`,
     )
     .join("");

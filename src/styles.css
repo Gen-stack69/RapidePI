@@ -1895,3 +1895,13 @@ button.bt.on .chev {
 #dlg [data-err] {
   margin: 12px 0 4px;
 }
+/* The manager PIN box (039): digits shown as dots, spaced for a thumb. */
+input.pin {
+  -webkit-text-security: disc;
+  text-security: disc;
+  letter-spacing: 0.4em;
+  font-size: 20px;
+  display: block;
+  width: 100%;
+  max-width: 200px;
+}

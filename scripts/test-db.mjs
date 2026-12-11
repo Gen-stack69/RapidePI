@@ -2428,5 +2428,53 @@ await ok("paying for Max charges its price and gives the shop Max's limits", asy
   eq([s.max_tills, s.max_items, s.max_staff, s.max_photos].join(), "10,25000,30,10000", "limits");
 });
 
+console.log("\nManager PIN (039)");
+await applyMigration(db, "039_manager_pin.sql");
+// shop R: R1 owner, R2 cashier; P2 a manager there
+const P2 = "00000000-0000-0000-0000-0000000003c2";
+await db.exec(`insert into auth.users values ('${P2}')`);
+await db.exec(`insert into members values ('${shopR}', '${P2}', 'staff')`);
+const pinRow = (salt) => ({ salt: salt.padEnd(24, "s"), hash: "h".repeat(44), it: 200000 });
+const savePin = (user, salt) => {
+  const p = pinRow(salt);
+  return as(user, "insert into user_pins (salt, hash, iterations) values ($1, $2, $3) on conflict (user_id) do update set salt = excluded.salt", [p.salt, p.hash, p.it]);
+};
+await ok("the setting is off by default, with no amount", async () => {
+  const s = await raw("select pin_on, pin_over from settings where shop_id = $1", [shopR]);
+  eq(`${s.pin_on} ${s.pin_over}`, "false null", "defaults");
+});
+await ok("the owner switches it on and sets the amount", async () => {
+  await as(R1, "update settings set pin_on = true, pin_over = 500000 where shop_id = $1", [shopR]);
+  const s = await raw("select pin_on, pin_over from settings where shop_id = $1", [shopR]);
+  eq(`${s.pin_on} ${s.pin_over}`, "true 500000", "saved");
+});
+await ok("a manager can't switch it off", async () => {
+  await as(P2, "update settings set pin_on = false where shop_id = $1", [shopR]).catch(() => {});
+  eq((await raw("select pin_on from settings where shop_id = $1", [shopR])).pin_on, true, "still on");
+});
+await rejects("a negative amount is refused", () => as(R1, "update settings set pin_over = -1 where shop_id = $1", [shopR]));
+await ok("each person saves their own PIN and reads only their own", async () => {
+  await savePin(P2, "manager");
+  await savePin(R1, "owner");
+  eq((await as(P2, "select count(*) n from user_pins")).rows[0].n, 1, "the manager sees one row");
+  eq((await as(P2, "select user_id from user_pins")).rows[0].user_id, P2, "their own");
+  eq((await as(R2, "select count(*) n from user_pins")).rows[0].n, 0, "the cashier sees none");
+});
+await rejects("nobody saves a PIN for someone else", () =>
+  as(R2, "insert into user_pins (user_id, salt, hash, iterations) values ($1, $2, $3, 200000)", [P2, "x".repeat(24), "h".repeat(44)]));
+await ok("nobody changes someone else's PIN", async () => {
+  await as(R2, "update user_pins set hash = $1 where user_id = $2", ["z".repeat(44), P2]);
+  eq((await raw("select hash from user_pins where user_id = $1", [P2])).hash, "h".repeat(44), "unchanged");
+});
+await rejects("visitors can't read PINs", () => as(null, "select * from user_pins"));
+await rejects("a cashier can't reset a PIN", () => as(R2, "select reset_pin($1, $2)", [shopR, P2]));
+await rejects("a manager can't reset the owner's PIN", () => as(P2, "select reset_pin($1, $2)", [shopR, R1]));
+await rejects("another shop's owner can't reset it", () => as(B, "select reset_pin($1, $2)", [shopB, P2]));
+await ok("the owner resets a manager's PIN", async () => {
+  await as(R1, "select reset_pin($1, $2)", [shopR, P2]);
+  eq((await raw("select count(*) n from user_pins where user_id = $1", [P2])).n, 0, "gone");
+  eq((await raw("select count(*) n from user_pins where user_id = $1", [R1])).n, 1, "the owner's own PIN kept");
+});
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

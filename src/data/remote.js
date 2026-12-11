@@ -102,7 +102,7 @@ function friendly(e) {
   if (/too many open invites/i.test(m)) return err("err.manyInvites");
   if (/payment already decided/i.test(m)) return err("err.payDecided");
   if (/payment not found|unknown plan|months must be/i.test(m)) return err("err.payBad");
-  if (/only a rapide admin|only the owner can pay/i.test(m)) return err("err.noPerm");
+  if (/only a rapide admin|only the owner can pay|only the owner can reset a pin|not a member of this shop/i.test(m)) return err("err.noPerm");
   return new Error(m);
 }
 const fail = (code, params) => {
@@ -404,8 +404,39 @@ async function loadPeople() {
   [state.people, state.names] = await Promise.all([
     state.role == "owner" ? rpc("shop_people", { p_shop }).catch(() => state.people) : null,
     ["owner", "staff"].includes(state.role) ? rpc("staff_names", { p_shop }).catch(() => state.names) : null,
+    loadMyPin().catch(() => {}),
   ]);
 }
+
+// ---------- the manager PIN (039) ----------
+// Each person's PIN hash (lib/pin.js), kept on this device too, so it is
+// checked with no internet.
+const pinKey = () => "rapidewms.pin." + state.user?.id;
+export function myPin() {
+  try {
+    return JSON.parse(localStorage[pinKey()] || "null");
+  } catch {
+    return null;
+  }
+}
+export async function loadMyPin() {
+  if (!state.user) return;
+  const { data, error } = await sb.from("user_pins").select("salt, hash, iterations").eq("user_id", state.user.id).maybeSingle();
+  if (error) return; // offline: keep what this device has
+  if (data) localStorage[pinKey()] = JSON.stringify(data);
+  else delete localStorage[pinKey()];
+}
+/** Save my new PIN (rec from lib/pin.js makePin). The account password is
+ * asked first: whoever holds a signed-in phone can't put a PIN of their own on
+ * someone else's account. */
+export async function setMyPin(rec, password) {
+  const { error } = await sb.auth.signInWithPassword({ email: state.user.email, password: String(password || "") });
+  if (error) fail("err.pinPassword");
+  await must(sb.from("user_pins").upsert({ user_id: state.user.id, ...rec, updated_at: new Date().toISOString() }));
+  localStorage[pinKey()] = JSON.stringify(rec);
+}
+/** Owner: clear a member's PIN; they set a new one. */
+export const resetPin = (userId) => rpc("reset_pin", { p_shop: state.shop.id, p_user: userId });
 
 // ---------- history for an export over older dates ----------
 // The device keeps 30 days (reload). A report for older dates downloads just
