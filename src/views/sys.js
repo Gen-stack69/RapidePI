@@ -127,12 +127,18 @@ function places(s) {
 
 // Owner only: who can log in to this shop, and codes for new cashiers.
 const showCode = (c) => c.slice(0, 4) + "-" + c.slice(4);
+// When an owner's or manager's PIN was set (039), so a change nobody asked for is noticed.
+const pinNote = (s, m) => {
+  if (!s.pins || m.role == "cashier") return "";
+  const p = s.pins.find((x) => x.user_id == m.user_id);
+  return `<span class="mut">${p ? t("pin.setAt", { d: fDateTime(new Date(p.set_at)) }) : t("pin.none")}</span>`;
+};
 function staff(s) {
   if (!configured || !isOwner() || !s.people) return "";
   const people = s.people.members
     .map(
       (m) =>
-        `<div class="row mt"><b>${E(m.email || "")}</b><span class="tag">${roleName(m.role)}</span>${
+        `<div class="row mt"><b>${E(m.email || "")}</b><span class="tag">${roleName(m.role)}</span>${pinNote(s, m)}${
           m.user_id == s.user.id ? `<span class="mut">${t("sys.you")}</span>` : ""
         }${
           m.role != "owner"

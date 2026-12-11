@@ -2430,15 +2430,14 @@ await ok("paying for Max charges its price and gives the shop Max's limits", asy
 
 console.log("\nManager PIN (039)");
 await applyMigration(db, "039_manager_pin.sql");
-// shop R: R1 owner, R2 cashier; P2 a manager there
+// shop R: R1 owner, R2 cashier; P2 a manager there. Passwords as Supabase keeps them (bcrypt).
 const P2 = "00000000-0000-0000-0000-0000000003c2";
 await db.exec(`insert into auth.users values ('${P2}')`);
 await db.exec(`insert into members values ('${shopR}', '${P2}', 'staff')`);
-const pinRow = (salt) => ({ salt: salt.padEnd(24, "s"), hash: "h".repeat(44), it: 200000 });
-const savePin = (user, salt) => {
-  const p = pinRow(salt);
-  return as(user, "insert into user_pins (salt, hash, iterations) values ($1, $2, $3) on conflict (user_id) do update set salt = excluded.salt", [p.salt, p.hash, p.it]);
-};
+await db.exec(`update auth.users set encrypted_password = extensions.crypt('owner-pass-1', extensions.gen_salt('bf')) where id = '${R1}'`);
+await db.exec(`update auth.users set encrypted_password = extensions.crypt('manager-pass-1', extensions.gen_salt('bf')) where id = '${P2}'`);
+const setPin = async (user, password, salt = "s") =>
+  (await one(user, "select set_my_pin($1, $2, $3, 200000) r", [password, salt.padEnd(24, "s"), "h".repeat(44)])).r;
 await ok("the setting is off by default, with no amount", async () => {
   const s = await raw("select pin_on, pin_over from settings where shop_id = $1", [shopR]);
   eq(`${s.pin_on} ${s.pin_over}`, "false null", "defaults");
@@ -2453,20 +2452,43 @@ await ok("a manager can't switch it off", async () => {
   eq((await raw("select pin_on from settings where shop_id = $1", [shopR])).pin_on, true, "still on");
 });
 await rejects("a negative amount is refused", () => as(R1, "update settings set pin_over = -1 where shop_id = $1", [shopR]));
-await ok("each person saves their own PIN and reads only their own", async () => {
-  await savePin(P2, "manager");
-  await savePin(R1, "owner");
-  eq((await as(P2, "select count(*) n from user_pins")).rows[0].n, 1, "the manager sees one row");
-  eq((await as(P2, "select user_id from user_pins")).rows[0].user_id, P2, "their own");
+await ok("a PIN is set only with the right account password", async () => {
+  eq(await setPin(P2, "not-my-password"), "wrong", "wrong password");
+  eq((await raw("select count(*) n from user_pins where user_id = $1", [P2])).n, 0, "nothing saved");
+  eq(await setPin(P2, "manager-pass-1", "manager"), "ok", "right password");
+  eq(await setPin(R1, "owner-pass-1", "owner"), "ok", "the owner too");
+  eq((await as(P2, "select count(*) n from user_pins")).rows[0].n, 1, "each reads only their own");
   eq((await as(R2, "select count(*) n from user_pins")).rows[0].n, 0, "the cashier sees none");
 });
-await rejects("nobody saves a PIN for someone else", () =>
-  as(R2, "insert into user_pins (user_id, salt, hash, iterations) values ($1, $2, $3, 200000)", [P2, "x".repeat(24), "h".repeat(44)]));
-await ok("nobody changes someone else's PIN", async () => {
-  await as(R2, "update user_pins set hash = $1 where user_id = $2", ["z".repeat(44), P2]);
-  eq((await raw("select hash from user_pins where user_id = $1", [P2])).hash, "h".repeat(44), "unchanged");
+await rejects("nobody writes a PIN directly, even their own", () =>
+  as(P2, "insert into user_pins (user_id, salt, hash, iterations) values ($1, $2, $3, 200000)", [P2, "x".repeat(24), "h".repeat(44)]));
+await rejects("nor changes it directly", () => as(P2, "update user_pins set hash = $1 where user_id = $2", ["z".repeat(44), P2]));
+await rejects("nor deletes it directly", () => as(P2, "delete from user_pins where user_id = $1", [P2]));
+await ok("set_my_pin changes only the caller's own PIN", async () => {
+  // R2 (no password at all) can't set anything, and never touches P2's row
+  eq(await setPin(R2, "manager-pass-1"), "wrong", "R2 refused");
+  eq((await raw("select salt from user_pins where user_id = $1", [P2])).salt.startsWith("manager"), true, "P2 unchanged");
 });
 await rejects("visitors can't read PINs", () => as(null, "select * from user_pins"));
+await rejects("visitors can't set a PIN", () => as(null, "select set_my_pin('x', $1, $2, 200000)", ["s".repeat(24), "h".repeat(44)]));
+await ok("5 wrong passwords lock it for 15 minutes, even the right one", async () => {
+  const L = "00000000-0000-0000-0000-0000000003c3";
+  await db.exec(`insert into auth.users values ('${L}', null, extensions.crypt('lock-pass-1', extensions.gen_salt('bf')))`);
+  for (let i = 1; i <= 4; i++) eq(await setPin(L, "guess" + i), "wrong", "try " + i);
+  eq(await setPin(L, "guess5"), "locked", "the 5th locks");
+  eq(await setPin(L, "lock-pass-1"), "locked", "the right one waits too");
+  await db.exec(`update pin_password_tries set locked_until = now() - interval '1 second' where user_id = '${L}'`);
+  eq(await setPin(L, "lock-pass-1"), "ok", "after the wait");
+});
+await rejects("nobody reads the wrong-try counts", () => as(P2, "select * from pin_password_tries"));
+await ok("the owner sees when each member's PIN was set", async () => {
+  const r = (await as(R1, "select user_id, set_at from shop_pins($1) order by user_id", [shopR])).rows;
+  eq(r.map((x) => x.user_id).sort().join(), [R1, P2].sort().join(), "owner and manager");
+  eq(r.every((x) => x.set_at), true, "with the time");
+});
+await rejects("a manager can't see them", () => as(P2, "select * from shop_pins($1)", [shopR]));
+await rejects("a cashier can't see them", () => as(R2, "select * from shop_pins($1)", [shopR]));
+await rejects("another shop's owner can't see them", () => as(B, "select * from shop_pins($1)", [shopR]));
 await rejects("a cashier can't reset a PIN", () => as(R2, "select reset_pin($1, $2)", [shopR, P2]));
 await rejects("a manager can't reset the owner's PIN", () => as(P2, "select reset_pin($1, $2)", [shopR, R1]));
 await rejects("another shop's owner can't reset it", () => as(B, "select reset_pin($1, $2)", [shopB, P2]));

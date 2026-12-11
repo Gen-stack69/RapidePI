@@ -474,7 +474,7 @@ export async function setSetting(k, v) {
 export const myPin = () => db.pins?.[state.user?.id] || null;
 export async function loadMyPin() {}
 export async function setMyPin(rec) {
-  (db.pins ||= {})[state.user.id] = rec;
+  (db.pins ||= {})[state.user.id] = { ...rec, updated_at: nowIso() };
   await commit();
 }
 export async function resetPin(userId) {
