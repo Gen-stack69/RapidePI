@@ -254,7 +254,7 @@ export default {
   "sys.zip": "Download a copy of all data (.zip)",
   "sys.erase": "Erase all data",
   "sys.csvNote":
-    "Moving from another POS? Import products with today's stock, or past sales, from CSV or Excel. Loyverse exports and this app's own exports are recognised; for others you choose which column is which. Products already here are skipped.",
+    "Moving from another POS? Import products with today's stock, or past sales, from CSV or Excel. Exports from many other systems and from this app are recognised; for others you choose which column is which. Products already here are skipped.",
   "sys.lang": "Language",
 
   // ---------- auth ----------
@@ -698,7 +698,7 @@ export default {
   "imp.none": "— not in this file —",
   "imp.col": "Column {n}",
   "imp.match": "Which column is which?",
-  "imp.matchNote": "Guessed from the column names (Loyverse and this app's own export are known). Fix any that are wrong. * must be chosen.",
+  "imp.matchNote": "Guessed from the column names (many other systems' exports and this app's own are known). Fix any that are wrong. * must be chosen.",
   "imp.matchSales": "One row per product sold; rows with the same receipt number become one sale. Give a unit price or a line total. Refunds and cancelled receipts are left out. * must be chosen.",
   "imp.need": "Choose a column for: {f}",
   "imp.h.sku": "SKU",
