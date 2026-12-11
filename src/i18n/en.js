@@ -80,6 +80,8 @@ export default {
   "inv.search": "Search SKU, name, category, barcode…",
   "inv.none": "No products yet. Tap “Add product” to add your first one.",
   "inv.noMatch": "No products match your search.",
+  "list.more": "Show {n} more ({left} left)",
+  "list.andMore": "+{n} more",
   "inv.batchesN": "{n} batches",
   "inv.noBatchNo": "no batch no.",
   "inv.openExpiry": "Open on the Expiry screen →",

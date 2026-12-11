@@ -1783,6 +1783,19 @@ button.bt.on .chev {
 .rt tr.bd.open > td {
   border-bottom: 1px solid var(--line);
 }
+/* "Show 200 more" under a long list (lib/more.js). */
+.rt tr.tmore > td {
+  text-align: center;
+  padding: 12px 8px;
+}
+@media (max-width: 700px) {
+  .rt tr.tmore > td {
+    justify-content: center;
+  }
+  .rt tr.tmore > td:before {
+    content: none;
+  }
+}
 /* An order opened in the list (029): its products under it, set in from the left. */
 .rt tr.sub > td {
   padding: 4px 8px 12px 20px;

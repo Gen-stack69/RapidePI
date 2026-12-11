@@ -10,9 +10,12 @@ import { t, tn } from "../i18n/index.js";
 import { isOwner, canWrite, cashierUi } from "../data/store.js";
 import { whoShort } from "../lib/report.js";
 import { daysLeft, status, SOON_DAYS, lastReceived, undatedBatches } from "../lib/expiry.js";
+import { STEP, moreRow } from "../lib/more.js";
 
 // tab: exp | wait. q: search text. view: date | batch | latest | nobatch
-export const ui = { tab: "exp", q: "", view: "date" };
+// more: rows drawn per list, by its key, when Show more was pressed (a new
+// search or view starts again at STEP).
+export const ui = { tab: "exp", q: "", view: "date", more: {} };
 
 const COLS = ["th.sku", "th.name", "th.batch", "th.expiry", "th.left", "th.qty", "th.value"];
 // "By batch no." puts the batch number first.
@@ -92,23 +95,30 @@ export function lists(s) {
       lot.batch ? "exp.editBatch" : "exp.addBatch",
     )}</button></td></tr>`;
   };
-  const table = (list, empty, rec, order = COLS.map((_, j) => j)) =>
-    `<table class="rt"><thead><tr>${[...order.map((j) => COLS[j]), ...(rec ? ["th.received"] : [])].map((k) => `<th>${t(k)}</th>`).join("")}<th></th></tr></thead><tbody>${
+  // k: the list's key for Show more; only its first rows are drawn.
+  const table = (k, list, empty, rec, order = COLS.map((_, j) => j)) => {
+    const n = ui.more[k] || STEP;
+    return `<table class="rt"><thead><tr>${[...order.map((j) => COLS[j]), ...(rec ? ["th.received"] : [])].map((k) => `<th>${t(k)}</th>`).join("")}<th></th></tr></thead><tbody>${
       list.length
-        ? list.map((x) => row(x, rec, order)).join("")
+        ? list
+            .slice(0, n)
+            .map((x) => row(x, rec, order))
+            .join("") + moreRow(list.length - n, "expMore", rec ? 9 : 8, k)
         : `<tr><td colspan="${rec ? 9 : 8}" class="mut">${q ? t("exp.noMatch") : empty}</td></tr>`
     }</tbody></table>`;
+  };
 
   // Every batch that has a number, the one to expire first on top; undated last.
   if (ui.view == "batch") {
     const L = [...lots.filter((x) => x.batch).sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : 0)), ...undated];
-    return `<div class="card ts"><h3>${t("exp.view.byBatchH")}</h3>${table(L, t("exp.noneBatch"), null, BATCH_FIRST)}</div>`;
+    return `<div class="card ts"><h3>${t("exp.view.byBatchH")}</h3>${table("batch", L, t("exp.noneBatch"), null, BATCH_FIRST)}</div>`;
   }
 
   if (ui.view != "date") {
     const rec = lastReceived(s),
       L = recent(lots, rec).filter((x) => ui.view != "nobatch" || !x.batch);
     return `<div class="card ts"><h3>${t(ui.view == "nobatch" ? "exp.view.noBatchH" : "exp.view.latestH", { n: RECENT_DAYS })}</h3>${table(
+      ui.view,
       L,
       t(ui.view == "nobatch" ? "exp.noneNoBatch" : "exp.noneLatest", { n: RECENT_DAYS }),
       rec,
@@ -133,17 +143,17 @@ export function lists(s) {
   const blocked = [...lots, ...undated].filter((x) => x.blocked_at);
   const parts = [
     // only shown when there is some (034)
-    ...(blocked.length ? [[t("blk.listH"), blocked, ""]] : []),
-    [t("exp.listExpired"), expired, t("exp.noneExpired")],
-    ...bands(soon).map(([h, L]) => [h, L, t("exp.noneSoon")]),
-    [t("exp.listAll"), lots.filter((x) => status(x.expiry) == "ok"), t("exp.noneDated")],
+    ...(blocked.length ? [["blocked", t("blk.listH"), blocked, ""]] : []),
+    ["expired", t("exp.listExpired"), expired, t("exp.noneExpired")],
+    ...bands(soon).map(([h, L], j) => ["soon" + j, h, L, t("exp.noneSoon")]),
+    ["ok", t("exp.listAll"), lots.filter((x) => status(x.expiry) == "ok"), t("exp.noneDated")],
     // only shown when there is some: most shops have none
-    ...(undated.length ? [[t("exp.noDateH"), undated, ""]] : []),
+    ...(undated.length ? [["undated", t("exp.noDateH"), undated, ""]] : []),
   ]
     // While searching, only the lists with something found.
-    .filter(([, L]) => !q || L.length);
+    .filter(([, , L]) => !q || L.length);
   if (!parts.length) return `<div class="card"><p class="mut">${t("exp.noMatch")}</p></div>`;
-  return parts.map(([h, L, empty]) => `<div class="card ts"><h3>${h}</h3>${table(L, empty)}</div>`).join("\n");
+  return parts.map(([k, h, L, empty]) => `<div class="card ts"><h3>${h}</h3>${table(k, L, empty)}</div>`).join("\n");
 }
 
 // Deliveries waiting to be checked, oldest first: what, how many, from whom,
@@ -188,13 +198,23 @@ export default function exp(s) {
   return bar + expPage(s);
 }
 
+// Products as tags, the first STEP of them, then "+N more": a list to work
+// through, and the search box finds any one.
+const tags = (L) =>
+  L.slice(0, STEP)
+    .map((i) => `<span class="tag">${E(i.sku)} · ${E(i.name)}</span>`)
+    .join(" ") + (L.length > STEP ? ` <span class="mut">${t("list.andMore", { n: num(L.length - STEP) })}</span>` : "");
+
 function expPage(s) {
   const byId = new Map(s.items.map((i) => [i.id, i])),
     lots = s.lots.filter((l) => byId.has(l.item_id)),
     expired = lots.filter((l) => status(l.expiry) == "expired"),
     soon = lots.filter((l) => status(l.expiry) == "soon"),
+    // dated stock per product, added up once (looking through every batch for
+    // each product took a minute with 50,000 products)
+    dated = lots.reduce((m, l) => m.set(l.item_id, (m.get(l.item_id) || 0) + +l.qty), new Map()),
     // products with stock but no date recorded for some of it
-    noDate = s.items.filter((i) => +i.qty > lots.filter((l) => l.item_id == i.id).reduce((a, l) => a + +l.qty, 0)),
+    noDate = s.items.filter((i) => +i.qty > (dated.get(i.id) || 0)),
     // consumables: what to date next; non-consumables: only if they expire
     undated = noDate.filter((i) => i.kind == "consumable"),
     undatedNc = noDate.filter((i) => i.kind != "consumable"),
@@ -226,13 +246,13 @@ ${find}<div id="expl">${lists(s)}</div>${
     undated.length
       ? `<div class="card"><h3>${t("exp.undated", { n: undated.length })}</h3><p class="mut mt">${t(
           "exp.undatedNote",
-        )}</p><p class="mt">${undated.map((i) => `<span class="tag">${E(i.sku)} · ${E(i.name)}</span>`).join(" ")}</p></div>`
+        )}</p><p class="mt">${tags(undated)}</p></div>`
       : ""
   }${
     undatedNc.length
       ? `<div class="card"><h3>${t("exp.undatedNc", { n: undatedNc.length })}</h3><p class="mut mt">${t(
           "exp.undatedNcNote",
-        )}</p><p class="mt">${undatedNc.map((i) => `<span class="tag">${E(i.sku)} · ${E(i.name)}</span>`).join(" ")}</p></div>`
+        )}</p><p class="mt">${tags(undatedNc)}</p></div>`
       : ""
   }`;
 }
