@@ -11,6 +11,7 @@ import { SIGN, shopRates, internetKipPer } from "../lib/rates.js";
 import { SOON_DAYS } from "../lib/expiry.js";
 import { paper } from "../lib/receipt.js";
 import { themeNow } from "../lib/theme.js";
+import * as store from "../data/store.js";
 
 const own = () => (isOwner() ? "" : " disabled");
 // A tick box and the line under it saying what it does.
@@ -63,6 +64,27 @@ function stock(s) {
     `${tick(s, "check_deliveries", "dlv.setting", "dlv.settingNote")}<label class="mt">${t("exp.warnMe")}<select data-input="setting" data-key="expiry_days" data-num="1"${own()}>${[7, 30, 60]
       .map((n) => `<option value="${n}"${n == SOON_DAYS ? " selected" : ""}>${t("exp.before." + n)}</option>`)
       .join("")}</select></label><p class="mut">${t("set.expiryNote")}</p>`,
+  );
+}
+
+// 2b. The manager PIN (039): asked before stock is written off or taken out
+// by hand, and before a delivery is approved short or above the amount. The
+// owner switches it on; owners and managers each set their own PIN here.
+function pin(s) {
+  const on = !!s.settings.pin_on,
+    mine = store.myPin();
+  return card(
+    "pin.title",
+    "",
+    `${tick(s, "pin_on", "pin.setting", "pin.settingNote")}${
+      on
+        ? `<label class="mt">${t("pin.over")}<input type="number" min="0" step="any" inputmode="numeric" data-input="setting" data-key="pin_over" data-num="1" data-empty="null" value="${E(
+            s.settings.pin_over ?? "",
+          )}" placeholder="${E(t("pin.overPh"))}"${own()}></label><p class="mut">${t("pin.overNote")}</p>`
+        : ""
+    }<h4 class="mt">${t("pin.mine")}</h4><p class="${mine ? "mut" : on ? "warn" : "mut"}">${t(mine ? "pin.mineSet" : on ? "pin.mineNeeded" : "pin.mineNone")}</p><div class="row mt"><button class="g" data-act="setMyPin">${t(
+      mine ? "pin.change" : "pin.set",
+    )}</button></div>`,
   );
 }
 
@@ -119,5 +141,5 @@ function device() {
 }
 
 export default function settings(s) {
-  return `${isOwner() ? "" : `<div class="card"><p class="mut">${t("set.ownerOnly")}</p></div>`}${selling(s)}${stock(s)}${alerts(s)}${rates()}${device()}`;
+  return `${isOwner() ? "" : `<div class="card"><p class="mut">${t("set.ownerOnly")}</p></div>`}${selling(s)}${stock(s)}${pin(s)}${alerts(s)}${rates()}${device()}`;
 }

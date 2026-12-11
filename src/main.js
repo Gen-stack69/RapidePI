@@ -29,6 +29,8 @@ const fail = (code, params) => {
 import { showAuth, showCreateShop, showNewPassword, showCashierSite } from "./auth.js";
 import { pendingJoin, clearJoin, inviteLink } from "./lib/invite.js";
 import * as scanner from "./scanner.js";
+import { pinField, pinCheck, pinBox } from "./pinask.js";
+import { makePin, validPin } from "./lib/pin.js";
 import dash, { ui as dashUi } from "./views/dash.js";
 import inv, { ui as invUi, rows as invRows, shown as invShown } from "./views/inv.js";
 import { ui as expUi, lists as expLists } from "./views/exp.js";
@@ -1025,7 +1027,7 @@ const A = {
               ...costField(it),
             ]
           : // Taking stock out by hand says why (025): the owner's check on shrinkage.
-            reasonFields("remove")),
+            [...reasonFields("remove"), ...pinField("out")]),
         ],
         t("btn.save"),
         "",
@@ -1037,6 +1039,8 @@ const A = {
           if (dir < 0 && q > now) return t("err.removeTooMany", { n: num(now) });
           const why = dir < 0 ? reasonOf(f) : null;
           if (why?.why) return why.why;
+          const no = dir < 0 && (await pinCheck(f, "out"));
+          if (no) return no;
           await store.adjust(it.id, dir * q, "manual", (dated && f.expiry) || null, why, dated ? costOf(f) : null);
           const batch = (dated && f.batch?.trim()) || "";
           if (batch) await store.setLotBatch(it.id, f.expiry || null, batch);
@@ -1229,7 +1233,7 @@ const A = {
     // a blocked batch (034) starts from why it was blocked.
     const f = await form(
       t("exp.writeOff") + " – " + it.name,
-      reasonFields("remove", lot.blocked_at ? { damaged: "damaged", recalled: "returned" }[lot.block_reason] || "other" : "expired"),
+      [...reasonFields("remove", lot.blocked_at ? { damaged: "damaged", recalled: "returned" }[lot.block_reason] || "other" : "expired"), ...pinField("out")],
       t("exp.writeOff"),
       E(
         lot.expiry
@@ -1239,6 +1243,8 @@ const A = {
       async (v) => {
         const why = reasonOf(v);
         if (why.why) return why.why;
+        const no = await pinCheck(v, "out");
+        if (no) return no;
         await store.writeOffLot(lot.id, "expired", why);
         return "";
       },
@@ -1439,6 +1445,44 @@ const A = {
   // is never rung up by mistake.
   posCam: () => (scanner.active() ? scanner.cam(false) : scanner.cam(true, till.addCode, { single: true })),
   closeDlg: () => $("#dlg").close(),
+  // ---- the manager PIN (039) ----
+  // Set or change my own PIN: twice, and the account password (not in the
+  // demo, which has none), so whoever holds a signed-in phone can't.
+  async setMyPin() {
+    if (cashierUi()) return;
+    const f = await form(
+      t(store.myPin() ? "pin.change" : "pin.set"),
+      [
+        { k: "pin", label: t("pin.new"), type: "pin", hint: t("pin.newHint") },
+        { k: "again", label: t("pin.again"), type: "pin" },
+        ...(store.configured ? [{ k: "password", label: t("pin.password"), type: "password", hint: t("pin.passwordHint") }] : []),
+      ],
+      t("btn.save"),
+      E(t("pin.setNote")),
+      async (v) => {
+        if (!validPin(v.pin)) return t("pin.type");
+        if (v.pin != v.again) return t("pin.noMatch");
+        if (store.configured && !v.password) return t("pin.passwordNeeded");
+        await store.setMyPin(await makePin(v.pin), v.password);
+        // a new PIN starts fresh on this device: no wrong tries, nothing remembered
+        const box = pinBox();
+        box.set("tries", 0);
+        box.set("lockedUntil", 0);
+        box.set("okUntil", 0);
+        return "";
+      },
+    );
+    if (f) {
+      toast(t("pin.saved"));
+      render(true);
+    }
+  },
+  // Owner: clear a manager's PIN (they set a new one, with their password).
+  async resetPin(el) {
+    if (!isOwner() || !confirm(t("pin.askReset", { email: el.dataset.email || "" }))) return;
+    await store.resetPin(el.dataset.id);
+    toast(t("pin.resetDone"));
+  },
   // Roll a product's batch list down or up, without redrawing the table, so
   // the rows below slide instead of jumping.
   invBatches(el) {
@@ -1831,7 +1875,13 @@ const INPUT = {
   // Checkboxes and number boxes (data-num).
   async setting(el) {
     const k = el.dataset.key;
-    const v = el.type == "checkbox" ? el.checked : el.dataset.num ? +el.value : el.value;
+    // data-empty="null": an empty box means "none" (the PIN amount: only shortages)
+    const v =
+      el.type == "checkbox" ? el.checked : el.dataset.num ? (el.dataset.empty == "null" && !el.value.trim() ? null : +el.value) : el.value;
+    if (k == "pin_over" && v != null && !(v >= 0)) {
+      el.value = state.settings.pin_over ?? "";
+      return toast(t("err.qtyPositive"), true);
+    }
     // an empty box is not 0% VAT: it was cleared to type a new rate
     if (k == "vat_rate" && (!el.value.trim() || !(v >= 0 && v <= 100))) {
       el.value = state.settings.vat_rate ?? 10; // back to the rate that is kept
@@ -1845,6 +1895,8 @@ const INPUT = {
       throw e;
     }
     toast(t("msg.saved"));
+    // the PIN card shows its amount box and "my PIN" note only while it is on
+    if (k == "pin_on") render(true);
   },
   async importFile(el) {
     const f = el.files[0];

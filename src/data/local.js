@@ -13,7 +13,7 @@ const KEY = "rapidewms.local";
 const uid = () => crypto.randomUUID();
 const nowIso = () => new Date().toISOString();
 
-const SETTINGS = { check_deliveries: false, sell_expired: false, low_alert: true, auto_reorder: false, vat_rate: 10, expiry_days: 30, rates: {}, pay_qr: null, pay_qr_amount: true };
+const SETTINGS = { check_deliveries: false, sell_expired: false, low_alert: true, auto_reorder: false, vat_rate: 10, expiry_days: 30, rates: {}, pay_qr: null, pay_qr_amount: true, pin_on: false, pin_over: null };
 let db = load();
 function load() {
   let d = null;
@@ -466,6 +466,20 @@ export async function returnSale(id, { lines, method, reason }) {
 export async function setSetting(k, v) {
   ownerOnly();
   db.settings[shopId()][k] = v;
+  await commit();
+}
+
+// The manager PIN (039), as remote.js: each person's PIN hash. The demo has
+// no passwords, so none is asked when setting it.
+export const myPin = () => db.pins?.[state.user?.id] || null;
+export async function loadMyPin() {}
+export async function setMyPin(rec) {
+  (db.pins ||= {})[state.user.id] = { ...rec, updated_at: nowIso() };
+  await commit();
+}
+export async function resetPin(userId) {
+  ownerOnly();
+  if (db.pins) delete db.pins[userId];
   await commit();
 }
 

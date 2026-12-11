@@ -5,6 +5,7 @@ import { state, cashierUi } from "./data/store.js";
 import * as camera from "./lib/camera.js";
 import { lookupCode, parseTyped, status } from "./lib/expiry.js";
 import * as count from "./lib/count.js";
+import { pinField, pinCheck } from "./pinask.js";
 import { heldIn } from "./data/apply.js";
 
 let expFor = null; // the product the date in the scanner's expiry box was entered for
@@ -23,7 +24,7 @@ export async function approveIt(cid) {
   let good = qty;
   const f = await form(
     t("dlv.approveTitle", { name: it?.name || "?" }),
-    [{ k: "good", label: t("dlv.good"), type: "number", value: qty, hint: t("dlv.goodHint", { n: num(qty) }) }, ...reasonFields("check")],
+    [{ k: "good", label: t("dlv.good"), type: "number", value: qty, hint: t("dlv.goodHint", { n: num(qty) }) }, ...reasonFields("check"), ...pinField("approve")],
     t("dlv.approve"),
     E(
       t("dlv.approveNote", {
@@ -41,6 +42,9 @@ export async function approveIt(cid) {
         if (why.why) return why.why;
         r = why;
       }
+      // the manager PIN (039): a shortage, or worth the shop's amount or more
+      const no = await pinCheck(v, "approve", { short: good < qty, value: good * (+w.unit_cost || +it?.cost || 0) });
+      if (no) return no;
       await store.approveDelivery(cid, good, r);
       return "";
     },

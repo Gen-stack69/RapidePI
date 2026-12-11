@@ -2,6 +2,8 @@
 // the migrations to run. Shared by test-db.mjs and restore-check.mjs so the two
 // can never drift apart on what "a fresh database" means.
 import { PGlite } from "@electric-sql/pglite";
+// pgcrypto, as on Supabase (in schema extensions): 039 checks passwords with crypt().
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { readFileSync, readdirSync } from "node:fs";
 
 export const migrationsDir = new URL("../../supabase/migrations/", import.meta.url);
@@ -16,11 +18,12 @@ export const migrationFiles = () =>
 // before: stop at the first migration whose file name sorts at or after it
 // (e.g. "028"), for checks that call functions a later migration closes.
 export async function freshDb({ before = null } = {}) {
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(`
     create role anon nologin; create role authenticated nologin;
     create schema auth;
-    create table auth.users (id uuid primary key, email text);
+    create schema extensions;
+    create table auth.users (id uuid primary key, email text, encrypted_password text);
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth, public to anon, authenticated;

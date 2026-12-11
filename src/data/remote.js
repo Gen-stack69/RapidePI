@@ -102,7 +102,7 @@ function friendly(e) {
   if (/too many open invites/i.test(m)) return err("err.manyInvites");
   if (/payment already decided/i.test(m)) return err("err.payDecided");
   if (/payment not found|unknown plan|months must be/i.test(m)) return err("err.payBad");
-  if (/only a rapide admin|only the owner can pay/i.test(m)) return err("err.noPerm");
+  if (/only a rapide admin|only the owner can pay|only the owner can reset a pin|only the owner can see pins|not a member of this shop/i.test(m)) return err("err.noPerm");
   return new Error(m);
 }
 const fail = (code, params) => {
@@ -404,7 +404,45 @@ async function loadPeople() {
   [state.people, state.names] = await Promise.all([
     state.role == "owner" ? rpc("shop_people", { p_shop }).catch(() => state.people) : null,
     ["owner", "staff"].includes(state.role) ? rpc("staff_names", { p_shop }).catch(() => state.names) : null,
+    loadMyPin().catch(() => {}),
+    // the owner sees when each member's PIN was set (039)
+    state.role == "owner" ? rpc("shop_pins", { p_shop }).then((r) => (state.pins = r || []), () => {}) : (state.pins = null),
   ]);
+}
+
+// ---------- the manager PIN (039) ----------
+// Each person's PIN hash (lib/pin.js), kept on this device too, so it is
+// checked with no internet.
+const pinKey = () => "rapidewms.pin." + state.user?.id;
+export function myPin() {
+  try {
+    return JSON.parse(localStorage[pinKey()] || "null");
+  } catch {
+    return null;
+  }
+}
+export async function loadMyPin() {
+  if (!state.user) return;
+  const { data, error } = await sb.from("user_pins").select("salt, hash, iterations").eq("user_id", state.user.id).maybeSingle();
+  if (error) return; // offline: keep what this device has
+  if (data) localStorage[pinKey()] = JSON.stringify(data);
+  else delete localStorage[pinKey()];
+}
+/** Save my new PIN (rec from lib/pin.js makePin). The database checks the
+ * account password (set_my_pin, 039): whoever holds a signed-in phone can't
+ * put a PIN of their own on someone else's account. */
+export async function setMyPin(rec, password) {
+  const r = await rpc("set_my_pin", { p_password: String(password || ""), p_salt: rec.salt, p_hash: rec.hash, p_iterations: rec.iterations });
+  if (r == "locked") fail("err.pinPasswordLocked");
+  if (r != "ok") fail("err.pinPassword");
+  localStorage[pinKey()] = JSON.stringify(rec);
+  if (state.role == "owner") state.pins = await rpc("shop_pins", { p_shop: state.shop.id }).catch(() => state.pins);
+}
+/** Owner: clear a member's PIN; they set a new one. */
+export async function resetPin(userId) {
+  await rpc("reset_pin", { p_shop: state.shop.id, p_user: userId });
+  state.pins = await rpc("shop_pins", { p_shop: state.shop.id }).catch(() => state.pins);
+  emit();
 }
 
 // ---------- history for an export over older dates ----------
