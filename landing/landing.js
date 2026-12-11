@@ -124,6 +124,7 @@ const EN = {
   "contact.fb": "Facebook",
   "contact.none": "Contact details coming soon.",
   "foot.where": "Vientiane Capital, Lao PDR",
+  "foot.team": "Built by a team of university students",
 };
 // The few Lao strings made here rather than written in index.html.
 const LO = {
