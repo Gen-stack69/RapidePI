@@ -16,7 +16,7 @@ export function showTheme() {
     b.title = title;
     b.setAttribute("aria-label", title);
   }
-  document.querySelector('meta[name="theme-color"]').content = light ? "#f6f5fb" : "#0c0a16";
+  document.querySelector('meta[name="theme-color"]').content = light ? "#f6f5fb" : "#0a0a0c";
 }
 
 export const switchTheme = () => setTheme(themeNow() == "light" ? "dark" : "light");
