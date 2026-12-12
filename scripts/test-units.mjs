@@ -508,7 +508,7 @@ await ok("manager PIN: asked by risk", async () => {
   eq(pinChecked(on, "approve", { value: 1 }, "121212"), true, "but a PIN typed there is checked (a wrong one is refused)");
   eq(pinChecked(off, "out", {}, "1234"), true, "typed with the setting off: checked too");
 });
-await ok("manager PIN: remembered 5 minutes, 5 wrong tries lock it", async () => {
+await ok("manager PIN: remembered 5 minutes for deliveries only, 5 wrong tries lock it", async () => {
   const P = await import("../src/lib/pin.js");
   const rec = await P.makePin("4826", 1000),
     m = new Map(),
@@ -516,8 +516,9 @@ await ok("manager PIN: remembered 5 minutes, 5 wrong tries lock it", async () =>
     t0 = 1e12;
   eq(await P.tryPin(box, null, "4826", t0), "none", "no PIN set");
   eq(await P.tryPin(box, rec, "4826", t0), "ok", "right");
-  eq(P.remembered(box, t0 + 4 * 60e3), true, "remembered after 4 min");
-  eq(P.remembered(box, t0 + 6 * 60e3), false, "asked again after 6 min");
+  eq(P.remembered(box, "approve", t0 + 4 * 60e3), true, "a delivery: remembered after 4 min");
+  eq(P.remembered(box, "approve", t0 + 6 * 60e3), false, "a delivery: asked again after 6 min");
+  eq(P.remembered(box, "out", t0 + 1), false, "a write-off: asked every time, even right after a right PIN");
   for (let i = 1; i < 5; i++) eq(await P.tryPin(box, rec, "0000", t0), "wrong", "wrong " + i);
   eq(await P.tryPin(box, rec, "0000", t0), "locked", "the 5th wrong try locks");
   eq(await P.tryPin(box, rec, "4826", t0 + 60e3), "locked", "even the right PIN waits");

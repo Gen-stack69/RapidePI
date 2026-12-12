@@ -215,7 +215,7 @@ header {
    table room for every control (#8). */
 @media (max-width: 1300px) {
   .wrap {
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: 240px minmax(0, 1fr);
     gap: 18px;
   }
 }
@@ -249,6 +249,15 @@ nav a i {
   text-align: center;
   color: var(--accent);
 }
+nav a span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+nav a i,
+nav a em {
+  flex: 0 0 auto;
+}
 nav a em {
   margin-left: auto;
   font-style: normal;
@@ -257,6 +266,22 @@ nav a em {
   border-radius: 99px;
   padding: 3px 10px;
   background: var(--btn-bg);
+}
+/* The narrower menu (240px, see .wrap): room for "Expiry & waiting" and a
+   number up to 999. After the rules above, so it wins. Phones and tablets
+   (900px and less) show the menu as the "More" list and keep its spacing. */
+@media (min-width: 901px) and (max-width: 1300px) {
+  #nav {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  nav a {
+    gap: 10px;
+    padding: 13px 10px;
+  }
+  nav a em {
+    padding: 3px 8px;
+  }
 }
 nav h6 {
   font-size: 12px;

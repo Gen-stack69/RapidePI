@@ -83,7 +83,7 @@ export default {
   // the manager PIN (039)
   "pin.title": "Manager PIN",
   "pin.setting": "Ask for a manager PIN before stock is approved in or taken out",
-  "pin.settingNote": "Each owner and manager types their own PIN before writing stock off, taking stock out by hand, or approving a delivery that is short or worth the amount below. It stops someone else using a signed-in phone. A right PIN is remembered for 5 minutes on that device.",
+  "pin.settingNote": "Each owner and manager types their own PIN before writing stock off, taking stock out by hand, or approving a delivery that is short or worth the amount below. It stops someone else using a signed-in phone. Write-offs and taking stock out ask every time; for deliveries a right PIN is remembered for 5 minutes on that device.",
   "pin.over": "Also for deliveries worth (₭) or more",
   "pin.overPh": "Empty: only when a delivery is short",
   "pin.overNote": "A delivery's worth is how many are good × its cost. Empty: the PIN is asked only when fewer are good than delivered. 0: for every delivery.",
@@ -343,6 +343,7 @@ export default {
   // ---------- cashier, expiry, product photos ----------
   "nav.pos": "Cashier",
   "nav.exp": "Expiry & waiting",
+  "nav.expMenu": "Expiry & waiting",
   "f.kind": "Product type",
   "kind.consumable": "Consumable",
   "kind.durable": "Non-consumable",
