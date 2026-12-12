@@ -4,8 +4,9 @@
 // person at the screen is the account holder (a shared till phone).
 //
 // The PIN is never kept: only a salted PBKDF2-SHA-256 hash (user_pins), which
-// this device also keeps, so the check works offline. A right PIN is
-// remembered on this device for REMEMBER ms; TRIES wrong ones lock it for LOCK ms.
+// this device also keeps, so the check works offline. For deliveries a right
+// PIN is remembered on this device for REMEMBER ms (write-offs ask every time);
+// TRIES wrong ones lock it for LOCK ms.
 // Pure apart from crypto and the small per-user store passed in (localStorage
 // in the app, a Map in the unit tests).
 
@@ -59,8 +60,11 @@ export const pinChecked = (settings, kind, ctx, typed) => needsPin(settings, kin
 // ---------- this device: remembered, wrong tries ----------
 // box: { get(k), set(k, v) } for one user (see deviceBox in main.js).
 
-/** Remembered: a right PIN within REMEMBER. */
-export const remembered = (box, now = Date.now()) => +(box.get("okUntil") || 0) > now;
+/** Remembered: a right PIN within REMEMBER, for delivery approvals only. A
+ * write-off or taking stock out asks every time: stock leaves with no money
+ * in, the usual way loss is hidden, and a delivery approved a minute ago must
+ * not let whoever picks the phone up next write stock off. */
+export const remembered = (box, kind, now = Date.now()) => kind == "approve" && +(box.get("okUntil") || 0) > now;
 /** Minutes still locked after too many wrong tries, or 0. */
 export const lockedFor = (box, now = Date.now()) => Math.max(0, Math.ceil((+(box.get("lockedUntil") || 0) - now) / 60e3));
 

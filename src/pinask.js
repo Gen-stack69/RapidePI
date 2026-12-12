@@ -27,11 +27,11 @@ export function pinBox() {
   };
 }
 
-/** The PIN field, or none: the setting is off, the PIN was typed in the last
- * minutes, or (a write-off, taking stock out) it isn't needed. kind: "out" | "approve". */
+/** The PIN field, or none: the setting is off, or (a delivery) the PIN was
+ * typed in the last minutes. kind: "out" | "approve". */
 export function pinField(kind) {
   const s = state.settings;
-  if (!s?.pin_on || remembered(pinBox())) return [];
+  if (!s?.pin_on || remembered(pinBox(), kind)) return [];
   const hint =
     kind == "approve"
       ? s.pin_over != null && s.pin_over !== ""
@@ -47,7 +47,7 @@ export async function pinCheck(v, kind, ctx = {}) {
   // a PIN typed is always checked, even where none is needed
   if (!pinChecked(state.settings, kind, ctx, v.pin)) return "";
   const box = pinBox();
-  if (remembered(box)) return "";
+  if (remembered(box, kind)) return "";
   const rec = store.myPin();
   if (!rec) return t("pin.setFirst");
   const locked = lockedFor(box);
