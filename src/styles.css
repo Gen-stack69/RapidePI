@@ -16,6 +16,7 @@
   --edge: #dcd8e8;
   --btn-bg: #ffffff;
   --hover-bg: #f4f2fb;
+  --raised: #ffffff;
   --input-bg: #ffffff;
   --sel: #efebff;
   --ic-bg: #f1eefe;
@@ -39,22 +40,23 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #0c0a16;
-  --text: #ece9f6;
-  --soft: #d4cfe6;
-  --muted: #aca6c3;
-  --faint: #948dae;
-  --line: #221d36;
-  --card-line: #272140;
-  --card-bg: #14111f;
+  --bg: #0a0a0c;
+  --text: #ececf1;
+  --soft: #d2d2da;
+  --muted: #a6a6b2;
+  --faint: #8c8c99;
+  --line: #1f1f25;
+  --card-line: #26262d;
+  --card-bg: #141418;
   --card-shadow: none;
-  --panel: #120f1d;
-  --edge: #322a4d;
-  --btn-bg: #191527;
-  --hover-bg: #1f1a33;
-  --input-bg: #100d1b;
+  --panel: #111114;
+  --edge: #2e2e36;
+  --btn-bg: #18181d;
+  --hover-bg: #1e1e24;
+  --raised: #2c2c34;
+  --input-bg: #0f0f12;
   --sel: #251d45;
-  --ic-bg: #221b3d;
+  --ic-bg: #1d1a2e;
   --accent: #a993ff;
   --focus: #8b74ff;
   --ring: rgba(139, 116, 255, 0.35);
@@ -1667,8 +1669,10 @@ tr.void td {
   border-color: transparent;
   color: var(--text);
 }
-.seg > button.on {
-  background: var(--card-bg);
+/* As strong as the rule above, or the chosen button loses its background. */
+.seg > button.on,
+.row.seg > .g.on {
+  background: var(--raised);
   border-color: var(--card-line);
   color: var(--accent);
   box-shadow: 0 1px 3px rgba(22, 19, 43, 0.12);

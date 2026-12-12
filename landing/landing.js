@@ -346,7 +346,7 @@ function showTheme() {
   b.innerHTML = light ? SUN : MOON;
   b.title = lang == "en" ? (light ? "Switch to dark mode" : "Switch to light mode") : light ? "ປ່ຽນເປັນໂໝດມືດ" : "ປ່ຽນເປັນໂໝດແຈ້ງ";
   document.documentElement.classList.toggle("is-light", light);
-  document.querySelector('meta[name="theme-color"]').content = light ? "#faf7f2" : "#0e0a18";
+  document.querySelector('meta[name="theme-color"]').content = light ? "#faf7f2" : "#0a0a0c";
 }
 
 document.getElementById("theme").addEventListener("click", () => {
