@@ -957,6 +957,7 @@ export default {
   "err.removeTooMany": "Only {n} in stock, you can remove at most {n}.",
   "warn.belowCost": "⚠ Sell price is below cost (loss {loss} per unit).",
   "warn.wBelowCost": "⚠ Wholesale price is below cost (loss {loss} per unit).",
+  "warn.noPrice": "No sell price yet: this product can't be sold at the till until it has one.",
   "title.addDate": "{name}: {n} without a date yet",
   "f.addExpiryHint": "The whole batch gets this date; the quantity stays the same.",
   "f.batchUndatedHint": "This delivery has no expiry date. Leave empty to put its stock back with the stock that has no batch no.",
