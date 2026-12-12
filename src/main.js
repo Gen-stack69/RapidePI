@@ -3,6 +3,7 @@ import "./lib/uuid.js";
 import "./styles.css";
 // Lao glyphs, bundled with the app rather than fetched from a CDN, so Lao still
 // renders with no internet. Only the Lao subset is pulled in: ~9 KB a weight.
+import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource/noto-sans-lao/lao-400.css";
 import "@fontsource/noto-sans-lao/lao-500.css";
 import "@fontsource/noto-sans-lao/lao-600.css";
@@ -51,6 +52,7 @@ import { status, setSoonDays, daysLeft, lookupCode } from "./lib/expiry.js";
 import { CUR, SIGN, kipPer, rateInfo } from "./lib/rates.js";
 import { registerSW } from "virtual:pwa-register";
 import { showTheme, switchTheme, setTheme } from "./lib/theme.js";
+import { ic } from "./lib/icons.js";
 
 // Registers the service worker that lets the app open with no internet. A
 // new version is looked for every 30 minutes and whenever the app comes back
@@ -83,17 +85,24 @@ addEventListener("vite:preloadError", (ev) => reloadForUpdate() && ev.preventDef
 const VIEWS = { dash, pos, inv, exp, ord, scan, rep, auto, settings, sys, admin };
 // [view key, icon]; the label and subtitle come from nav.<key> / nav.<key>.sub
 const N = [
-  ["dash", "◔"],
-  ["pos", "₭"],
-  ["inv", "▦"],
-  ["exp", "⏳"],
-  ["ord", "⛟"],
-  ["scan", "▥"],
-  ["rep", "▤"],
-  ["auto", "↻"],
-  ["settings", "⚙"],
-  ["sys", "☰"],
-  ["admin", "✓"], // Rapide admins only
+  ["dash", "home"],
+  ["pos", "cart"],
+  ["inv", "box"],
+  ["scan", "scan"],
+  ["exp", "clock"],
+  ["ord", "truck"],
+  ["rep", "chart"],
+  ["auto", "auto"],
+  ["settings", "sliders"],
+  ["sys", "cloud"],
+  ["admin", "shield"], // Rapide admins only
+];
+// The menu's groups, each under its heading (the first has none).
+const NAV_GROUPS = [
+  ["", ["dash", "pos"]],
+  ["nav.grp.stock", ["inv", "scan", "exp", "ord"]],
+  ["nav.grp.insights", ["rep", "auto"]],
+  ["nav.grp.shop", ["settings", "sys", "admin"]],
 ];
 
 // ---------- cashier mode (021) ----------
@@ -187,41 +196,51 @@ function render(force) {
 
   // The whole-shop export is not for cashier mode.
   $("#hdrzip").hidden = cashierUi();
-  $("#shopname").textContent = state.shop.name + (cashierUi() ? " · " + t("cs.badge") : "");
-  $("#nav").innerHTML = `<h6>${t("nav.title")}</h6><div>${N.filter(([k]) => (k != "admin" || state.billing?.admin) && (!cashierUi() || CASHIER_VIEWS.includes(k))).map(
-    ([k, i]) =>
-      // The label is its own span so a long one ends in "…" rather than
-      // pushing the number out of the box; Expiry has a shorter menu name.
-      `<a class="${k == view ? "on" : ""}" href="#${k}"><i>${i}</i><span>${t(k == "exp" ? "nav.expMenu" : "nav." + navKey(k))}</span>${
-        k == "inv"
-          ? `<em>${state.items.length}</em>`
-          : k == "ord"
-            ? `<em>${po}</em>`
-            : k == "exp" && alerts
-              ? `<em class="warn">${alerts}</em>`
-              : ""
-      }</a>`,
-  ).join("")}</div>${
+  for (const e of document.querySelectorAll(".shopn")) e.textContent = state.shop.name + (cashierUi() ? " · " + t("cs.badge") : "");
+  $("#hdtitle").textContent = t(view == "exp" ? "nav.expMenu" : "nav." + navKey(view));
+  const shown = (k) => (k != "admin" || state.billing?.admin) && (!cashierUi() || CASHIER_VIEWS.includes(k));
+  $("#nav").innerHTML = `${NAV_GROUPS.map(([g, keys]) => {
+    const links = N.filter(([k]) => keys.includes(k) && shown(k))
+      .map(
+        ([k, i]) =>
+          // The label is its own span so a long one ends in "…" rather than
+          // pushing the number out of the box; Expiry has a shorter menu name.
+          `<a class="${k == view ? "on" : ""}" href="#${k}">${ic(i)}<span>${t(k == "exp" ? "nav.expMenu" : "nav." + navKey(k))}</span>${
+            k == "inv"
+              ? `<em>${state.items.length}</em>`
+              : k == "ord"
+                ? `<em>${po}</em>`
+                : k == "exp" && alerts
+                  ? `<em class="warn">${alerts}</em>`
+                  : ""
+          }</a>`,
+      )
+      .join("");
+    return links ? `${g ? `<h6>${t(g)}</h6>` : ""}${links}` : "";
+  }).join("")}${
     // On a phone the header keeps only the shop, language and theme (#15): the
     // whole-shop export moves here, into the "More" list.
     cashierUi() ? "" : `<button type="button" class="btn navzip" data-act="zip">${t("hdr.zip")}</button>`
   }`;
-  // Phone: a bar along the bottom with the everyday screens; "More" opens the full list.
+  // Phone: a bar along the bottom with the everyday screens, the scanner in
+  // the middle as a round button; "More" opens the full list.
   const tabs = cashierUi()
-    ? [["pos", "₭", "nav.tab.sell"], ["inv", "▦", "nav.tab.products"], ["scan", "▥", "nav.tab.scan"], ["sys", "☰", "nav.acct"]]
-    : [["dash", "◔", "nav.tab.home"], ["pos", "₭", "nav.tab.sell"], ["inv", "▦", "nav.tab.products"]];
+    ? [["pos", "cart", "nav.tab.sell"], ["inv", "box", "nav.tab.products"], ["scan", "scan", "nav.tab.scan"], ["sys", "user", "nav.acct"]]
+    : [["dash", "home", "nav.tab.home"], ["pos", "cart", "nav.tab.sell"], ["scan", "scan", "nav.tab.scan"], ["inv", "box", "nav.tab.products"]];
   $("#tabs").innerHTML =
-    tabs.map(([k, i, l]) => `<a class="${k == view ? "on" : ""}" href="#${k}"><i>${i}</i>${t(l)}</a>`).join("") +
+    tabs
+      .map(([k, i, l]) => `<a class="${k == view ? "on" : ""}${k == "scan" ? " tscan" : ""}" href="#${k}"><i>${ic(i, k == "scan" ? 24 : 22)}</i>${t(l)}</a>`)
+      .join("") +
     (cashierUi()
       ? ""
-      : `<button type="button" class="${tabs.some(([k]) => k == view) ? "" : "on"}" data-act="more"><i>☰</i>${t("nav.tab.more")}</button>`);
-  $("#eng").innerHTML = `<div>${t("eng.status")}<b>${t(
+      : `<button type="button" class="${tabs.some(([k]) => k == view) ? "" : "on"}" data-act="more"><i>${ic("more", 22)}</i>${t("nav.tab.more")}</button>`);
+  // The plan at the foot of the menu: days left as a bar (of a 30-day month), and Renew.
+  const renew = store.configured && isOwner() && view != "sys" ? `<a href="#sys">${t("bill.renew")} →</a>` : "";
+  $("#eng").innerHTML = `<div class="planbox${days <= 0 ? " expired" : ""}"><p><b>${t(state.shop.plan == "paid" ? "plan.paid" : "plan.trial")}</b><span>${
+    days <= 0 ? t("plan.expiredShort") : tn("plan.daysLeft", days)
+  }</span></p><i class="bar"><i style="width:${Math.max(0, Math.min(100, (days / 30) * 100))}%"></i></i>${renew}</div><p class="netline">${t(
     state.online ? "eng.online" : "eng.offline",
-  )}</b></div><p class="plan ${days <= 0 ? "expired" : ""}">${
-    days <= 0
-      ? t("plan.expiredShort")
-      : tn("plan.left", days, { plan: t(state.shop.plan == "paid" ? "plan.paid" : "plan.trial") })
-  }</p>`;
+  )}</p>`;
 
   // Offline, or work not yet on the server: say so, and how old the data is.
   const sy = $("#sync"),
@@ -329,8 +348,44 @@ addEventListener("hashchange", () => VIEWS[location.hash.slice(1)] && go(locatio
 $("#dlg").addEventListener("close", () => render());
 // Picking a screen (even the one on show) closes the phone's "More" list.
 addEventListener("click", (e) => {
-  if (e.target.closest("#nav a, #tabs a")) document.body.classList.remove("more");
+  if (e.target.closest("#nav a, #tabs a, #eng a")) document.body.classList.remove("more");
+  // A row's ⋮ menu (details.menu): closed by a tap anywhere else, or on one of its items.
+  for (const d of document.querySelectorAll("details.menu[open]"))
+    if (!d.contains(e.target) || e.target.closest(".menu > div > *")) d.open = false;
 });
+// An opened ⋮ menu sits on the page itself (fixed), under its button or above it
+// when there is no room, so a table that scrolls sideways can't cut it off.
+// Only one is open at a time.
+document.addEventListener(
+  "toggle",
+  (e) => {
+    const d = e.target;
+    if (!d.matches?.("details.menu") || !d.open) return;
+    for (const o of document.querySelectorAll("details.menu[open]")) if (o != d) o.open = false;
+    const r = d.querySelector("summary").getBoundingClientRect(),
+      m = d.querySelector(":scope > div"),
+      h = m.offsetHeight;
+    m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + "px";
+    m.style.top = (r.bottom + 4 + h > innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + "px";
+  },
+  true,
+);
+// Escape closes an open ⋮ menu and puts the focus back on its button.
+addEventListener("keydown", (e) => {
+  if (e.key != "Escape") return;
+  for (const d of document.querySelectorAll("details.menu[open]")) {
+    d.open = false;
+    d.querySelector("summary").focus();
+  }
+});
+// A fixed menu would stay put while its row scrolls away: close it instead.
+addEventListener(
+  "scroll",
+  () => {
+    for (const d of document.querySelectorAll("details.menu[open]")) d.open = false;
+  },
+  { capture: true, passive: true },
+);
 
 // ---------- actions ----------
 
@@ -2129,7 +2184,7 @@ async function enter() {
 
 const tick = () => {
   const d = new Date();
-  $("#clk").textContent = fDateTime(d);
+  for (const e of document.querySelectorAll(".clkt")) e.textContent = fDateTime(d);
 };
 applyStatic();
 showTheme();

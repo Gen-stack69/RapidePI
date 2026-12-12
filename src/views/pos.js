@@ -571,6 +571,50 @@ function salesHtml() {
   }`;
 }
 
+// Quick add: the products sold most (units, over the sales on this device's
+// copy, voided ones left out), up to 8. Counted again only when a sale, a void
+// or a product comes or goes.
+let fav = { key: "", ids: [] };
+function favIds() {
+  const voided = new Set(state.sales.filter((x) => x.status == "void").map((x) => x.id)),
+    key = [state.saleLines.length, voided.size, state.items.length].join(":");
+  if (fav.key != key) {
+    const n = new Map(),
+      have = new Set(state.items.map((i) => i.id));
+    for (const l of state.saleLines) if (l.item_id && !voided.has(l.sale_id)) n.set(l.item_id, (n.get(l.item_id) || 0) + +l.qty);
+    fav = {
+      key,
+      ids: [...n]
+        .sort((a, b) => b[1] - a[1])
+        .map(([id]) => id)
+        .filter((id) => have.has(id))
+        .slice(0, 8),
+    };
+  }
+  return fav.ids;
+}
+function favHtml() {
+  // a product deleted since the list was made (here or on another device) is left out
+  const ids = favIds().filter((id) => item(id));
+  if (!ids.length) return "";
+  return `<div class="card"><h3>${t("pos.fav")}<small>${t("pos.favSub")}</small></h3><div class="fav">${ids
+    .map((id) => {
+      const it = item(id),
+        q = +it.qty,
+        name = `<b>${E(it.name)}</b>`;
+      // No price yet: shown, but it can't be sold (the same rule as the cart).
+      if (!(+it.price > 0)) return `<div class="fv off">${name}<span class="warn">${t("pos.noPriceYet")}</span><small>${t("pos.favSetPrice")}</small></div>`;
+      const stock =
+        q <= 0
+          ? `<small class="bad">${t("pos.favOut")}</small>`
+          : q <= Math.max(+it.min_qty || 0, 3)
+            ? `<small class="warn">${t("pos.favLeft", { n: num(q) })}</small>`
+            : `<small>${t("pos.inStock", { n: num(q) + (it.unit ? " " + E(it.unit) : "") })}</small>`;
+      return `<button type="button" class="fv" data-act="posAdd" data-id="${E(it.id)}">${name}<span>${fmt(it.price)}</span>${stock}</button>`;
+    })
+    .join("")}</div></div>`;
+}
+
 // A quantity box showing something that isn't a quantity: the sale would go
 // through with the old number, not the one on screen, so Charge waits.
 const qtyBeingFixed = () => !!document.querySelector("#cart input.bad");
@@ -639,6 +683,13 @@ export function refresh() {
     qb.dataset.html = qrHtml;
   }
   $("#pquick").innerHTML = quickHtml(tt.total);
+  // The tiles show stock left, which a sale changes; redrawn only when it did.
+  const fb = $("#pfav"),
+    favNow = favHtml();
+  if (fb && fb.dataset.html != favNow) {
+    fb.innerHTML = favNow;
+    fb.dataset.html = favNow;
+  }
   document.querySelectorAll("[data-act=posMethod]").forEach((b) => b.classList.toggle("on", b.dataset.m == st.method));
   $("#ptill").hidden = !noTill();
   $("#ptill").textContent = noTill() ? tillProblem() : "";
@@ -647,6 +698,8 @@ export function refresh() {
     db.hidden = !tt.discBad;
     db.textContent = tt.discBad ? t("pos.discBad", { sub: fmt(tt.sub) }) : "";
   }
+  // The amount on the button too: on a phone it is the bar pinned above the tabs.
+  $("#pcharge").textContent = st.cart.length && tt.total > 0 ? t("pos.chargeAmt", { total: fmt(tt.total) }) : t("pos.charge");
   $("#pcharge").disabled =
     noTill() ||
     !st.cart.length ||
@@ -665,15 +718,18 @@ export default function pos() {
     refresh();
     suggest();
   });
+  // Left: search and Quick add. Right: the sale itself, its totals and payment.
   return `<div id="pos" class="pos"><div><div class="card"><div class="tools"><input id="pq" data-input="pos" autocomplete="off" placeholder="${E(
     t("pos.search"),
-  )}" value="${E(st.q)}"><button class="g" data-act="posCam">${t("pos.cam")}</button></div><div id="psug" class="sug"></div><div id="rd"></div></div><div class="card ts"><h3>${t(
+  )}" value="${E(st.q)}"><button class="g" data-act="posCam">${t("pos.cam")}</button></div><div id="psug" class="sug"></div><div id="rd"></div></div><div id="pfav"></div></div><div class="paycol"><div class="card pay"><h3>${t(
     "pos.cart",
-  )}<small id="pcount"></small></h3><div id="cart"></div></div></div><div class="paycol"><div class="card pay"><div class="sh">${t(
+  )}<small id="pcount"></small><button type="button" class="clr" data-act="posClear">${t("pos.clear")}</button></h3><div id="cart"></div><div class="sums"><div class="sh">${t(
     "pos.subtotal",
-  )}<b id="psub"></b></div><label class="mt">${t("pos.discount")}<input id="pdisc" type="number" min="0" step="1" data-input="pos" value="${E(
+  )}<b id="psub"></b></div><label>${t("pos.discount")}<input id="pdisc" type="number" min="0" step="1" data-input="pos" value="${E(
     st.discount,
-  )}" placeholder="0"></label><small class="bad" id="pdiscbad" hidden></small><div class="sh">${t("pos.total")}</div><b class="n big" id="ptot"></b><small class="mut" id="pvat"></small><div class="row seg"><button class="g" data-act="posMethod" data-m="cash">${t(
+  )}" placeholder="0"></label><small class="bad" id="pdiscbad" hidden></small><small class="mut" id="pvat"></small></div><div class="totl"><span>${t(
+    "pos.total",
+  )}</span><b class="n big" id="ptot"></b></div><div class="row seg"><button class="g" data-act="posMethod" data-m="cash">${t(
     "pos.cash",
   )}</button><button class="g" data-act="posMethod" data-m="transfer">${t(
     "pos.transfer",
@@ -681,9 +737,9 @@ export default function pos() {
     "pos.received",
   )}<input id="ppaid" type="number" min="0" step="any" data-input="pos" value="${E(
     st.paid,
-  )}" placeholder="0"></label><div class="row quick" id="pquick"></div><div class="sh mt">${t(
+  )}" placeholder="0"></label><div class="row quick" id="pquick"></div><div class="chgl"><span class="sh">${t(
     "pos.change",
-  )}</div><b class="n" id="pchg"></b></div><p class="plan expired mt" id="ptill" hidden></p><button class="b charge" id="pcharge" data-act="posCharge">${t(
+  )}</span><b class="n" id="pchg"></b></div></div><p class="plan expired mt" id="ptill" hidden></p><div class="chgbar"><button class="b charge" id="pcharge" data-act="posCharge">${t(
     "pos.charge",
-  )}</button><button class="g mt" data-act="posClear">${t("pos.clear")}</button></div></div><div class="card ts wide" id="psales"></div></div>`;
+  )}</button></div></div></div><div class="card ts wide" id="psales"></div></div>`;
 }

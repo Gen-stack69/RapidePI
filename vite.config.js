@@ -29,8 +29,8 @@ export default defineConfig(({ mode }) => ({
         name: CASHIER ? "RAPIDÉ POS-IMS Cashier" : "RAPIDÉ POS-IMS",
         short_name: CASHIER ? "RAPIDÉ Till" : "RAPIDÉ POS",
         description: "Inventory and warehouse app for small shops in Laos.",
-        theme_color: "#07050f",
-        background_color: "#06040d",
+        theme_color: "#f6f5fb",
+        background_color: "#f6f5fb",
         display: "standalone",
         // Relative, so the same build works at the site root and under the
         // /RapidePI/ sub-path that GitHub Pages serves.
