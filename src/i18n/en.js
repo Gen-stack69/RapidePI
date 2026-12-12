@@ -343,6 +343,7 @@ export default {
   // ---------- cashier, expiry, product photos ----------
   "nav.pos": "Cashier",
   "nav.exp": "Expiry & waiting",
+  "nav.expMenu": "Expiry & waiting",
   "f.kind": "Product type",
   "kind.consumable": "Consumable",
   "kind.durable": "Non-consumable",

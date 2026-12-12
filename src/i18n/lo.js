@@ -344,6 +344,7 @@ export default {
   // ---------- cashier, expiry, product photos ----------
   "nav.pos": "ຂາຍໜ້າຮ້ານ",
   "nav.exp": "ໝົດອາຍຸ ແລະ ລໍຖ້າກວດ",
+  "nav.expMenu": "ໝົດອາຍຸ/ລໍຖ້າ",
   "f.kind": "ປະເພດສິນຄ້າ",
   "kind.consumable": "ບໍລິໂພກ",
   "kind.durable": "ບໍ່ບໍລິໂພກ",

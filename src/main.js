@@ -190,7 +190,9 @@ function render(force) {
   $("#shopname").textContent = state.shop.name + (cashierUi() ? " · " + t("cs.badge") : "");
   $("#nav").innerHTML = `<h6>${t("nav.title")}</h6><div>${N.filter(([k]) => (k != "admin" || state.billing?.admin) && (!cashierUi() || CASHIER_VIEWS.includes(k))).map(
     ([k, i]) =>
-      `<a class="${k == view ? "on" : ""}" href="#${k}"><i>${i}</i>${t("nav." + navKey(k))}${
+      // The label is its own span so a long one ends in "…" rather than
+      // pushing the number out of the box; Expiry has a shorter menu name.
+      `<a class="${k == view ? "on" : ""}" href="#${k}"><i>${i}</i><span>${t(k == "exp" ? "nav.expMenu" : "nav." + navKey(k))}</span>${
         k == "inv"
           ? `<em>${state.items.length}</em>`
           : k == "ord"
