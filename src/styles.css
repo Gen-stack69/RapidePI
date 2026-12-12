@@ -1,105 +1,78 @@
-/* ---------- colours: dark by default, light below ----------
-   Light mode applies when the device is set to light (unless the user chose
-   dark with the ☀/☾ button in the header), or when the user chose light.
-   index.html applies a saved choice before the page draws. The receipt, the
-   bank QR and the camera hint keep fixed colours in either theme. */
+/* ---------- colours: light by default, dark below ----------
+   Dark applies when the user chose it with the ☀/☾ button in the header (or in
+   Settings); index.html applies a saved choice before the page draws. The
+   receipt, the bank QR and the camera hint keep fixed colours in either theme. */
 :root {
-  --bg: #06040d;
-  --text: #ece8f8;
-  --soft: #cfc8ea;
-  --muted: #b9b0d6;
-  --faint: #9a90bd;
-  --line: #1d1538;
-  --card-line: #22193f;
-  --card-bg: rgba(14, 10, 28, 0.82);
-  --card-shadow: none;
-  --panel: #0e0a1c;
-  --edge: #33265f;
-  --btn-bg: #120d26;
-  --input-bg: #0b0718;
-  --sel: #1b1240;
-  --ic-bg: #2a1a5a;
-  --ic-line: #5b3fb5;
-  --accent: #a78bfa;
-  --focus: #8b5cf6;
-  --cta: #6d33e8;
-  --glow: #7c3aed55;
-  --grid: #1d153866;
-  --warn: #fbbf24;
-  --warn-text: #fde68a;
-  --out: #fb923c;
-  --off-bg: #2a1408;
-  --bad: #f87171;
-  --bad-text: #fecaca;
-  --in: #4ade80;
-  --in-bg: #10291b;
-  color-scheme: dark;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    --bg: #f7f5fc;
-    --text: #1b1530;
-    --soft: #2e2748;
-    --muted: #514a6b;
-    --faint: #6a6189;
-    --line: #ebe5f6;
-    --card-line: #e3dcf3;
-    --card-bg: #ffffff;
-    --card-shadow: 0 1px 3px rgba(60, 30, 120, 0.06);
-    --panel: #ffffff;
-    --edge: #d3c8ec;
-    --btn-bg: #ffffff;
-    --input-bg: #ffffff;
-    --sel: #efe7ff;
-    --ic-bg: #efe7ff;
-    --ic-line: #c4b1f3;
-    --accent: #6d28d9;
-    --focus: #8b5cf6;
-    --cta: #7c3aed;
-    --glow: #7c3aed30;
-    --grid: rgba(60, 30, 120, 0.08);
-    --warn: #b45309;
-    --warn-text: #92400e;
-    --out: #c2410c;
-    --off-bg: #fff4e8;
-    --bad: #dc2626;
-    --bad-text: #b91c1c;
-    --in: #15803d;
-    --in-bg: #dcfce7;
-    color-scheme: light;
-  }
-}
-:root[data-theme="light"] {
-  --bg: #f7f5fc;
-  --text: #1b1530;
-  --soft: #2e2748;
-  --muted: #514a6b;
-  --faint: #6a6189;
-  --line: #ebe5f6;
-  --card-line: #e3dcf3;
+  --bg: #f6f5fb;
+  --text: #16132b;
+  --soft: #2b2640;
+  --muted: #555068;
+  --faint: #6b6682;
+  --line: #ecebf3;
+  --card-line: #e6e3ef;
   --card-bg: #ffffff;
-  --card-shadow: 0 1px 3px rgba(60, 30, 120, 0.06);
+  --card-shadow: 0 1px 2px rgba(22, 19, 43, 0.04);
   --panel: #ffffff;
-  --edge: #d3c8ec;
+  --edge: #dcd8e8;
   --btn-bg: #ffffff;
+  --hover-bg: #f4f2fb;
   --input-bg: #ffffff;
-  --sel: #efe7ff;
-  --ic-bg: #efe7ff;
-  --ic-line: #c4b1f3;
-  --accent: #6d28d9;
-  --focus: #8b5cf6;
-  --cta: #7c3aed;
-  --glow: #7c3aed30;
-  --grid: rgba(60, 30, 120, 0.08);
+  --sel: #efebff;
+  --ic-bg: #f1eefe;
+  --accent: #5b3fe0;
+  --focus: #6d55e8;
+  --ring: rgba(91, 63, 224, 0.22);
+  --cta: #5b3fe0;
+  --cta-hover: #4a2fcc;
   --warn: #b45309;
   --warn-text: #92400e;
+  --warn-bg: #fff8e9;
+  --warn-line: #f3dfae;
   --out: #c2410c;
   --off-bg: #fff4e8;
   --bad: #dc2626;
   --bad-text: #b91c1c;
+  --bad-bg: #fef1f1;
   --in: #15803d;
-  --in-bg: #dcfce7;
+  --in-bg: #e8f6ed;
+  --shadow-lg: 0 18px 50px -12px rgba(22, 19, 43, 0.25);
   color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #0c0a16;
+  --text: #ece9f6;
+  --soft: #d4cfe6;
+  --muted: #aca6c3;
+  --faint: #948dae;
+  --line: #221d36;
+  --card-line: #272140;
+  --card-bg: #14111f;
+  --card-shadow: none;
+  --panel: #120f1d;
+  --edge: #322a4d;
+  --btn-bg: #191527;
+  --hover-bg: #1f1a33;
+  --input-bg: #100d1b;
+  --sel: #251d45;
+  --ic-bg: #221b3d;
+  --accent: #a993ff;
+  --focus: #8b74ff;
+  --ring: rgba(139, 116, 255, 0.35);
+  --cta: #6a4ff0;
+  --cta-hover: #7a62f5;
+  --warn: #fbbf24;
+  --warn-text: #fcd779;
+  --warn-bg: #261f10;
+  --warn-line: #4a3a14;
+  --out: #fb923c;
+  --off-bg: #2a1608;
+  --bad: #f87171;
+  --bad-text: #fca5a5;
+  --bad-bg: #2b1316;
+  --in: #4ade80;
+  --in-bg: #11291b;
+  --shadow-lg: 0 18px 50px -12px rgba(0, 0, 0, 0.7);
+  color-scheme: dark;
 }
 
 * {
@@ -111,68 +84,162 @@ html {
 }
 #bg {
   position: fixed;
-  inset: 0; 
+  inset: 0;
   z-index: -1;
-  background: var(--bg) center/cover;
+  background: var(--bg);
 }
 body {
   background: var(--bg);
   color: var(--text);
-  /* Noto Sans Lao carries only Lao glyphs, so Latin characters fall through to
-     the system face one by one. Naming it first means Lao never depends on
-     whatever font the device happens to ship with. */
+  /* Plus Jakarta (the landing page's face) has no Lao, so Lao falls through to
+     Noto Sans Lao, bundled with the app: Lao never depends on whatever font
+     the device happens to ship with. */
   font:
-    15px "Noto Sans Lao",
+    15px "Plus Jakarta Sans Variable",
+    "Noto Sans Lao",
     system-ui,
     -apple-system,
     Segoe UI,
     Roboto,
     sans-serif;
   min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+.si {
+  flex: none;
+  display: block;
+}
+a {
+  color: var(--accent);
 }
 label {
   display: block;
-  font-size: 12px;
-  color: var(--faint);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
   margin-bottom: 10px;
 }
 label input {
-  margin-top: 4px;
+  margin-top: 5px;
 }
-header {
+
+/* ---------- the frame: menu on the left, the screen on the right ---------- */
+.wrap {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.wrap > * {
+  min-width: 0;
+}
+.side {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: auto;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 4vw;
-  border-bottom: 1px solid var(--line);
-  flex-wrap: wrap;
+  flex-direction: column;
+  padding: 18px 14px 16px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.col {
+  padding: 22px 32px 48px;
+  max-width: 1440px;
+  width: 100%;
+}
+.logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(150deg, #7b5cf5, #5b3fe0 60%, #4a2fcc);
+  color: #fff;
+  font: italic 700 22px Georgia, serif;
+  box-shadow: 0 4px 10px -4px rgba(91, 63, 224, 0.6);
 }
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-right: auto;
+  color: inherit;
+  text-decoration: none;
+  min-width: 0;
 }
+.side .brand {
+  padding: 2px 6px 18px;
+}
+/* Lets a long shop name end in "…" instead of pushing past the buttons. */
+.brand > div,
+.brand > span {
+  min-width: 0;
+}
+.bname,
 .brand h1 {
-  font-size: 22px;
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 .brand em {
   color: var(--accent);
   font-style: normal;
 }
+.shopline,
 .clk {
-  font-size: 13px;
+  display: block;
+  font-size: 12px;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.clk:before {
+.shopline:before,
+.brand .clk:before {
   content: "";
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: #22c55e;
   margin-right: 6px;
+  vertical-align: 1px;
 }
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+/* PC: the screen's name on the left (the logo is in the menu). */
+header > .brand {
+  display: none;
+}
+.ptl {
+  margin-right: auto;
+  min-width: 0;
+}
+.ptl h2 {
+  font-size: 26px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.ptl .clk {
+  margin-top: 3px;
+  font-size: 13px;
+}
+.hbtns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* ---------- buttons ---------- */
 .btn,
 .b,
 .g {
@@ -180,135 +247,164 @@ header {
   background: var(--btn-bg);
   color: var(--text);
   border-radius: 10px;
-  padding: 10px 16px;
+  padding: 9px 15px;
+  min-height: 40px;
   font: inherit;
   font-size: 14px;
+  font-weight: 550;
   cursor: pointer;
   display: inline-flex;
   gap: 8px;
   align-items: center;
   margin: 0;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.hbtns .btn {
+  min-height: 36px;
+  padding: 7px 12px;
+  font-size: 13px;
 }
 .b {
   background: var(--cta);
-  border-color: var(--focus);
+  border-color: var(--cta);
   color: #fff;
-  font-weight: 600;
-  box-shadow: 0 0 18px var(--glow);
+  font-weight: 650;
+  box-shadow: 0 6px 14px -8px var(--cta);
 }
 .g:hover,
 .btn:hover {
+  background: var(--hover-bg);
   border-color: var(--focus);
 }
-.wrap {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: 26px;
-  padding: 26px 4vw;
-  max-width: 1500px;
-  margin: auto;
+.b:hover {
+  background: var(--cta-hover);
+  border-color: var(--cta-hover);
 }
-.wrap > * {
-  min-width: 0;
-}
-/* A laptop (900–1300 px): a narrower menu leaves the till and the product
-   table room for every control (#8). */
-@media (max-width: 1300px) {
-  .wrap {
-    grid-template-columns: 240px minmax(0, 1fr);
-    gap: 18px;
-  }
+:is(.b, .g, .btn, input, select, a, summary):focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 1px;
 }
 
-.card {
-  background: var(--card-bg);
-  border: 1px solid var(--card-line);
-  border-radius: 18px;
-  padding: 20px;
-  box-shadow: var(--card-shadow);
+/* ---------- the menu ---------- */
+#nav h6 {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin: 18px 12px 6px;
 }
-nav a {
+#nav a {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 13px 14px;
-  border-radius: 12px;
+  gap: 12px;
+  padding: 9px 12px;
+  margin: 1px 0;
+  border-radius: 10px;
   color: var(--soft);
+  font-size: 14px;
+  font-weight: 550;
   cursor: pointer;
-  border: 1px solid transparent;
   white-space: nowrap;
+  text-decoration: none;
 }
-nav a.on {
+#nav a:hover {
+  background: var(--hover-bg);
+}
+#nav a .si {
+  color: var(--faint);
+}
+#nav a.on {
   background: var(--sel);
-  border-color: var(--focus);
-  box-shadow: 0 0 14px var(--glow);
-}
-nav a i {
-  font-style: normal;
-  width: 22px;
-  text-align: center;
   color: var(--accent);
 }
-nav a span {
+#nav a.on .si {
+  color: var(--accent);
+}
+#nav a span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-nav a i,
-nav a em {
+#nav a em {
   flex: 0 0 auto;
-}
-nav a em {
   margin-left: auto;
   font-style: normal;
-  font-size: 12px;
-  border: 1px solid var(--edge);
+  font-size: 11.5px;
+  font-weight: 650;
+  min-width: 22px;
+  text-align: center;
   border-radius: 99px;
-  padding: 3px 10px;
-  background: var(--btn-bg);
+  padding: 1px 7px;
+  background: var(--sel);
+  color: var(--accent);
 }
-/* The narrower menu (240px, see .wrap): room for "Expiry & waiting" and a
-   number up to 999. After the rules above, so it wins. Phones and tablets
-   (900px and less) show the menu as the "More" list and keep its spacing. */
-@media (min-width: 901px) and (max-width: 1300px) {
-  #nav {
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-  nav a {
-    gap: 10px;
-    padding: 13px 10px;
-  }
-  nav a em {
-    padding: 3px 8px;
-  }
+#nav a em.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
 }
-nav h6 {
-  font-size: 12px;
-  letter-spacing: 1px;
-  color: var(--faint);
-  margin: 0 0 12px 8px;
-  font-weight: 500;
-}
+/* The plan at the foot of the menu, and whether this device is online. */
 .eng {
-  margin-top: 18px;
-  font-size: 13px;
-  color: var(--faint);
+  margin-top: auto;
+  padding-top: 18px;
 }
-.eng div {
+.planbox {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--card-line);
+  font-size: 12.5px;
+}
+.planbox p {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 10px;
-  font-size: 14px;
-  color: var(--soft);
+  gap: 8px;
+  color: var(--muted);
 }
-.eng b {
+.planbox p b {
+  color: var(--text);
+  font-weight: 650;
+}
+.planbox .bar {
+  display: block;
+  height: 5px;
+  margin: 9px 0 8px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+.planbox .bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.planbox a {
   color: var(--accent);
-  font-weight: 500;
+  font-weight: 650;
+  text-decoration: none;
+}
+.planbox.expired p span {
+  color: var(--warn-text);
+}
+.planbox.expired .bar i {
+  background: var(--warn);
+}
+.netline {
+  margin: 8px 4px 0;
+  font-size: 12px;
+  color: var(--faint);
 }
 /* Offline / waiting to send: always in sight, also on a phone. */
 .btn.sync {
-  border-color: var(--warn);
+  /* the offline note can be long: it wraps rather than widening the page */
+  white-space: normal;
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
   color: var(--warn-text);
 }
 .btn.sync.off {
@@ -317,14 +413,42 @@ nav h6 {
 }
 .btn.sync.bad {
   border-color: var(--bad);
+  background: var(--bad-bg);
   color: var(--bad-text);
 }
 .tag.wait {
-  border-color: var(--warn);
+  background: var(--warn-bg);
   color: var(--warn-text);
 }
+
+/* ---------- cards and screen parts ---------- */
+.card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-line);
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: var(--card-shadow);
+}
+/* The warnings on top of a screen (plan expired, expired batches…): one slim
+   amber line each, not a full card. */
+.card[data-ban] {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  color: var(--warn-text);
+  font-size: 13.5px;
+  box-shadow: none;
+}
+.card[data-ban] a {
+  color: inherit;
+  font-weight: 650;
+}
 main > * + * {
-  margin-top: 22px;
+  margin-top: 18px;
+}
+main > [data-ban] + [data-ban] {
+  margin-top: 8px;
 }
 .top {
   display: flex;
@@ -334,66 +458,68 @@ main > * + * {
   flex-wrap: wrap;
 }
 .top h2 {
-  font-size: 28px;
+  font-size: 22px;
 }
 .top p {
   color: var(--muted);
-  margin-top: 6px;
 }
 .top .r {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 .stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 18px;
-}
-.stats .card {
-  padding: 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
 }
 .sh {
   display: flex;
   justify-content: space-between;
-  color: var(--soft);
-  font-size: 14px;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
 }
 .ic {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
   background: var(--ic-bg);
-  border: 1px solid var(--ic-line);
+  color: var(--accent);
   font-style: normal;
 }
 .n {
   display: block;
-  font-size: clamp(18px, 4.6vw, 34px);
-  margin: 10px 0 6px;
-  font-weight: 600;
+  font-size: clamp(18px, 4.6vw, 30px);
+  margin: 8px 0 4px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 .stats small {
   color: var(--muted);
+  font-size: 12.5px;
 }
 .charts {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 22px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 14px;
 }
 h3 {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font-size: 19px;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 700;
 }
 h3 small {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--muted);
-  font-weight: 400;
+  font-weight: 500;
 }
 .ts {
   overflow-x: auto;
@@ -406,13 +532,20 @@ table {
 th,
 td {
   text-align: left;
-  padding: 10px 8px;
+  padding: 11px 10px;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
-/* A long product name wraps and the row's buttons fold onto two lines, so the
-   whole inventory table, buttons included, fits a 1280px laptop without
-   scrolling sideways. */
+th {
+  color: var(--faint);
+  font-weight: 600;
+  font-size: 12px;
+}
+tbody tr:last-child > td {
+  border-bottom: 0;
+}
+/* A long product name wraps, so the whole products table fits a 1280px
+   laptop without scrolling sideways. */
 .rt td.nm {
   white-space: normal;
   min-width: 190px;
@@ -422,7 +555,6 @@ td {
 }
 .rt td.act {
   white-space: normal;
-  min-width: 168px;
 }
 /* When a wide table scrolls sideways, its buttons stay in view on the right (#8). */
 @media (min-width: 701px) {
@@ -432,10 +564,14 @@ td {
     right: 0;
     z-index: 1;
     background: linear-gradient(var(--card-bg), var(--card-bg)), var(--bg);
-    box-shadow: -10px 0 10px -10px #0006;
+    box-shadow: -10px 0 10px -10px rgba(22, 19, 43, 0.25);
   }
   /* The card's own padding to the right of the buttons: covered too, so rows
      scrolling underneath don't show through it. */
+  /* A row whose ⋮ menu is open draws above the rows below it. */
+  .ts .rt td.act:has(details[open]) {
+    z-index: 9;
+  }
   .ts .rt td.act:after,
   .ts .rt:has(td.act) thead th:last-child:after {
     content: "";
@@ -447,15 +583,17 @@ td {
     background: inherit;
   }
 }
+/* Small buttons inside a row (Block a batch, Move): not as tall as the main ones. */
+.rt td.nm .g,
+.bl .g {
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
 /* Long SKUs (YOG-STRAWBERRY-500) break after a dash. */
 .rt td.sku {
   white-space: normal;
   max-width: 130px;
-}
-th {
-  color: var(--faint);
-  font-weight: 500;
-  font-size: 12px;
 }
 input,
 select {
@@ -464,9 +602,21 @@ select {
   border-radius: 10px;
   color: var(--text);
   padding: 10px 12px;
+  min-height: 42px;
   font: inherit;
   width: 100%;
   min-width: 0;
+}
+input:focus,
+select:focus {
+  border-color: var(--focus);
+  outline: 3px solid var(--ring);
+  outline-offset: 0;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  min-height: 0;
+  accent-color: var(--accent);
 }
 .row {
   display: flex;
@@ -484,20 +634,36 @@ select {
 dialog {
   background: var(--panel);
   color: var(--text);
-  border: 1px solid var(--ic-line);
-  border-radius: 18px;
+  border: 1px solid var(--card-line);
+  border-radius: 16px;
   padding: 22px;
-  width: min(440px, 92vw);
+  width: min(460px, 92vw);
   margin: auto;
+  box-shadow: var(--shadow-lg);
 }
 dialog::backdrop {
-  background: #000a;
+  background: rgba(22, 19, 43, 0.45);
 }
 .tag {
+  display: inline-block;
   padding: 2px 9px;
   border-radius: 99px;
   font-size: 12px;
+  font-weight: 550;
   background: var(--sel);
+  color: var(--accent);
+}
+.tag.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.tag.in {
+  background: var(--in-bg);
+  color: var(--in);
+}
+.tag.bad {
+  background: var(--bad-bg);
+  color: var(--bad-text);
 }
 .in {
   color: var(--in);
@@ -508,7 +674,6 @@ dialog::backdrop {
 .warn {
   color: var(--warn);
 }
-/* Stock count: the counted number with its remove button beside it. */
 /* Places (032): each site, with its shelf spots set in under it. */
 .locsite {
   border-top: 1px solid var(--edge);
@@ -521,9 +686,11 @@ dialog::backdrop {
 /* Products: the small Move button beside a product's places (033). */
 button.mv {
   padding: 2px 8px;
+  min-height: 0;
   font-size: 0.85em;
   margin-top: 2px;
 }
+/* Stock count: the counted number with its remove button beside it. */
 .cntq {
   display: flex;
   gap: 8px;
@@ -537,11 +704,11 @@ button.mv {
   width: 100%;
   max-width: 420px;
   margin: 12px auto;
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
 }
 .mut {
-  color: var(--faint);
+  color: var(--muted);
   font-size: 13px;
 }
 .mt {
@@ -555,12 +722,197 @@ pre {
     monospace;
   color: var(--soft);
 }
-/* ---------- dashboard tiles, sales chart, recent activity ---------- */
-.tile {
-  position: relative;
+
+/* ---------- a row's ⋮ menu (a <details>): its actions in one list ---------- */
+details.menu {
+  display: inline-block;
+}
+details.menu > summary {
+  list-style: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+details.menu > summary::-webkit-details-marker {
+  display: none;
+}
+details.menu > summary:hover,
+details.menu[open] > summary {
+  background: var(--hover-bg);
+  border-color: var(--edge);
+}
+details.menu > div {
+  position: fixed;
+  z-index: 8;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--card-line);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
+}
+details.menu > div > button {
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  background: none;
+  min-height: 40px;
+  padding: 8px 10px;
+  font-weight: 500;
+}
+details.menu > div > button:hover {
+  background: var(--hover-bg);
+}
+details.menu > div > button.bad {
+  color: var(--bad);
+}
+
+/* ---------- filter chips: one line that scrolls sideways ---------- */
+.chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+  margin: 12px -2px 0;
+}
+.chips::-webkit-scrollbar {
+  display: none;
+}
+.chips label {
+  position: relative;
+  flex: none;
+  margin: 0;
+}
+.chips input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.chips span {
+  display: block;
+  padding: 7px 14px;
+  border-radius: 99px;
+  border: 1px solid var(--edge);
+  background: var(--btn-bg);
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chips input:checked + span {
+  background: var(--sel);
+  border-color: var(--focus);
+  color: var(--accent);
+}
+.chips input:focus-visible + span {
+  outline: 3px solid var(--ring);
+}
+
+/* ---------- dashboard: what needs fixing, tiles, chart, recent activity ---------- */
+.attn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+.attn > h3 {
+  justify-content: flex-start;
+  align-items: center;
+  color: var(--warn-text);
+}
+.attn > p {
+  color: var(--warn-text);
+  font-size: 13px;
+  margin: 2px 0 0 28px;
+  opacity: 0.85;
+}
+.attn .grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
+  margin-top: 14px;
+}
+.attn .grid a {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--card-bg);
+  border: 1px solid var(--warn-line);
+  color: var(--soft);
+  text-decoration: none;
+  font-size: 13px;
+}
+.attn .grid a:hover {
+  border-color: var(--warn);
+}
+.attn .grid b {
+  font-size: 22px;
+  font-weight: 750;
+  color: var(--warn-text);
+}
+.attn .grid em {
+  margin-top: auto;
+  padding-top: 6px;
+  font-style: normal;
+  font-weight: 650;
+  color: var(--accent);
+}
+/* Phone: one line each, the number, what it is and an arrow. */
+@media (max-width: 700px) {
+  .attn > p {
+    margin-left: 0;
+  }
+  .attn .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin-top: 8px;
+  }
+  .attn .grid a {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 2px;
+    border: 0;
+    border-top: 1px solid var(--warn-line);
+    border-radius: 0;
+    background: none;
+    font-size: 13.5px;
+  }
+  .attn .grid b {
+    min-width: 26px;
+    font-size: 17px;
+  }
+  .attn .grid span {
+    flex: 1;
+  }
+  .attn .grid em {
+    margin: 0;
+    padding: 0;
+    font-size: 0;
+  }
+  .attn .grid em:after {
+    content: "›";
+    font-size: 22px;
+    color: var(--warn-text);
+  }
+}
+.tile {
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+  align-content: start;
   color: inherit;
   text-decoration: none;
   transition: border-color 0.15s;
@@ -569,43 +921,27 @@ pre {
   border-color: var(--focus);
 }
 .tile > span {
-  min-width: 0;
+  display: contents;
 }
-.tile > em {
-  position: absolute;
-  top: 14px;
-  right: 16px;
-  font-style: normal;
-  font-size: 24px;
-  color: var(--faint);
-}
-.tile .ic {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  font-size: 22px;
-  flex: none;
+.tile .n,
+.tile small {
+  grid-column: 1 / -1;
 }
 .tile .n {
-  margin: 4px 0 2px;
-  font-size: clamp(20px, 2.4vw, 30px);
-  overflow-wrap: normal;
-  white-space: nowrap;
+  margin: 12px 0 2px;
+  font-size: clamp(20px, 2.2vw, 28px);
 }
 /* Coloured icon squares: green money in, amber attention, red expiry, purple value. */
 .ic.t-in {
   background: var(--in-bg);
-  border-color: var(--in);
   color: var(--in);
 }
 .ic.t-warn {
-  background: var(--off-bg);
-  border-color: var(--warn);
+  background: var(--warn-bg);
   color: var(--warn);
 }
 .ic.t-bad {
-  background: var(--off-bg);
-  border-color: var(--bad);
+  background: var(--bad-bg);
   color: var(--bad);
 }
 .ic.t-val {
@@ -614,20 +950,20 @@ pre {
 svg.line {
   display: block;
   width: 100%;
-  max-height: 300px;
+  max-height: 280px;
   height: auto;
   margin-top: 14px;
 }
 svg.line text {
-  fill: var(--muted);
+  fill: var(--faint);
   font-size: 11px;
 }
 svg.line .gl {
   stroke: var(--line);
 }
 svg.line .area {
-  fill: var(--focus);
-  opacity: 0.18;
+  fill: var(--accent);
+  opacity: 0.1;
 }
 svg.line .stroke {
   fill: none;
@@ -636,18 +972,47 @@ svg.line .stroke {
   stroke-linejoin: round;
 }
 svg.line circle {
-  fill: var(--accent);
-  stroke: var(--bg);
+  fill: var(--card-bg);
+  stroke: var(--accent);
   stroke-width: 2;
 }
 h3 .more {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 650;
   color: var(--accent);
+  text-decoration: none;
+}
+/* Stock movement, last 30 days: in and out as two bars. */
+.flow {
+  margin-top: 16px;
+}
+.flow p {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13.5px;
+  color: var(--soft);
+}
+.flow p b {
+  font-variant-numeric: tabular-nums;
+}
+.flow i {
+  display: block;
+  height: 8px;
+  margin: 8px 0 16px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+.flow i i {
+  margin: 0;
+  background: var(--in);
+}
+.flow i.o i {
+  background: var(--out);
 }
 .feed {
   list-style: none;
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   padding: 0;
 }
 .feed li {
@@ -661,8 +1026,8 @@ h3 .more {
   border-bottom: 0;
 }
 .feed .ic {
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   flex: none;
 }
 .feed span {
@@ -671,44 +1036,105 @@ h3 .more {
 }
 .feed b {
   display: block;
-  font-weight: 500;
+  font-weight: 600;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 .feed small,
 .feed em {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12.5px;
   font-style: normal;
+}
+.feed em {
+  text-align: right;
 }
 /* Lao script needs more size than Latin to read well. */
 :lang(lo) .stats small,
 :lang(lo) .feed small,
 :lang(lo) .feed em {
-  font-size: 14px;
+  font-size: 13.5px;
 }
 
 /* ---------- phone: tab bar along the bottom ---------- */
 #tabs {
   display: none;
 }
+/* The whole-shop export in the phone's "More" list (#15). */
+.navzip {
+  display: none;
+}
+@media (max-width: 1300px) {
+  .wrap {
+    grid-template-columns: 228px minmax(0, 1fr);
+  }
+  .col {
+    padding: 20px 22px 40px;
+  }
+}
 @media (max-width: 900px) {
   .wrap {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    padding: 16px 4vw;
   }
-  .eng {
-    margin-top: 12px;
+  .col {
+    padding: 0 14px calc(104px + env(safe-area-inset-bottom, 0px));
+  }
+  /* The menu only shows when "More" is tapped: a sheet above the tab bar. */
+  .side {
+    display: none;
+  }
+  .side .brand {
+    display: none;
+  }
+  .more .side {
+    display: flex;
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: auto;
+    bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    height: auto;
+    max-height: calc(100dvh - 140px);
+    z-index: 6;
+    padding: 8px;
+    border: 1px solid var(--card-line);
+    border-radius: 18px;
+    box-shadow: var(--shadow-lg);
+  }
+  .more .side .eng {
+    padding-top: 10px;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    margin: 0 -14px 14px;
+    padding: 10px 14px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  header > .brand {
+    display: flex;
+    flex: 1 1 110px;
+    margin-right: auto;
+  }
+  .ptl {
+    display: none;
+  }
+  /* Opening a screen scrolls it into view: below the sticky header, not under it. */
+  main {
+    scroll-margin-top: 80px;
   }
   .stats {
     grid-template-columns: 1fr 1fr;
-    gap: 12px;
+    gap: 10px;
+  }
+  /* Two tiles a row: the number scales with the screen so ₭123,456,789 fits one line. */
+  .tile .n {
+    font-size: clamp(16px, 5vw, 26px);
   }
   .charts {
-    grid-template-columns: 1fr;
-  }
-  .top h2 {
-    font-size: 22px;
+    grid-template-columns: minmax(0, 1fr);
   }
   #tabs {
     display: flex;
@@ -717,107 +1143,80 @@ h3 .more {
     right: 0;
     bottom: 0;
     z-index: 7;
-    gap: 4px;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
     background: var(--panel);
-    border-top: 1px solid var(--edge);
+    border-top: 1px solid var(--card-line);
   }
   #tabs a,
   #tabs button {
     flex: 1;
     min-width: 0;
-    min-height: 54px;
+    min-height: 58px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 3px;
-    padding: 6px 2px;
+    padding: 4px 2px;
     border: 0;
-    border-radius: 14px;
     background: none;
-    color: var(--soft);
+    color: var(--faint);
     font: inherit;
-    font-size: 13px;
+    font-size: 12px;
+    font-weight: 550;
     text-decoration: none;
     cursor: pointer;
     white-space: nowrap;
   }
   #tabs i {
     font-style: normal;
-    font-size: 21px;
-    line-height: 1;
-    color: var(--accent);
+    line-height: 0;
   }
   #tabs .on,
   .more #tabs [data-act="more"] {
+    color: var(--accent);
+  }
+  /* The scanner: a round button standing out of the bar. */
+  #tabs .tscan i {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    margin-top: -26px;
+    border-radius: 50%;
     background: var(--cta);
     color: #fff;
+    border: 4px solid var(--panel);
+    box-shadow: 0 8px 18px -8px var(--cta);
   }
-  #tabs .on i,
-  .more #tabs [data-act="more"] i {
-    color: #fff;
-  }
-  .wrap {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
-  }
-  /* The full list of screens only shows when "More" is tapped. */
-  .wrap > div:first-child {
-    display: none;
-  }
-  .more .wrap > div:first-child {
-    display: block;
-    position: fixed;
-    left: 8px;
-    right: 8px;
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
-    max-height: calc(100dvh - 130px);
-    overflow: auto;
-    z-index: 6;
-    padding: 8px;
-    border-radius: 20px;
-    background: var(--bg);
-    border: 1px solid var(--edge);
-    box-shadow: 0 -12px 40px #0009;
-  }
-}
-/* The whole-shop export in the phone's "More" list (#15). */
-.navzip {
-  display: none;
 }
 @media (max-width: 700px) {
   /* One row on a phone: the shop, then language and theme. The scanner is in
      the tabs and the "More" list, and Export .ZIP is in "More" (#15). */
   header {
-    padding: 10px 4vw;
     gap: 8px;
   }
-  .brand {
-    flex: 1 1 110px;
-    min-width: 0;
-  }
-  .brand svg {
-    width: 36px;
-    height: 36px;
-    flex: none;
-  }
-  .brand > div {
-    min-width: 0;
-  }
   .brand h1 {
-    font-size: 19px;
-  }
-  .clk {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-size: 14px;
   }
   header [data-act="scanView"],
   header #hdrzip {
     display: none;
   }
-  header .btn {
-    flex: none;
+  .hbtns {
+    gap: 6px;
+    min-width: 0;
+  }
+  /* Offline or waiting to send: the buttons take their own row under the
+     shop, the note across it, so the shop name keeps its room. */
+  header:has(#sync:not([hidden])) {
+    flex-wrap: wrap;
+  }
+  .hbtns:has(#sync:not([hidden])) {
+    flex: 1 1 100%;
+  }
+  #sync {
+    flex: 1 1 auto;
   }
   header #install {
     flex: 1 1 100%;
@@ -828,11 +1227,12 @@ h3 .more {
     justify-content: center;
     margin-top: 10px;
   }
-  .btn {
-    flex: 1 1 auto;
-    justify-content: center;
-    padding: 10px 8px;
-    font-size: 13px;
+  .btn,
+  .b,
+  .g,
+  input,
+  select {
+    min-height: 44px;
   }
   .card {
     padding: 14px;
@@ -845,13 +1245,8 @@ h3 .more {
     justify-content: center;
   }
   .sh {
-    font-size: 12px;
+    font-size: 12.5px;
     gap: 6px;
-  }
-  .ic {
-    width: 30px;
-    height: 30px;
-    flex: none;
   }
   .rt thead {
     display: none;
@@ -864,6 +1259,9 @@ h3 .more {
     display: block;
     padding: 10px 0;
     border-bottom: 1px solid var(--line);
+  }
+  .rt tbody tr:last-child {
+    border-bottom: 0;
   }
   .rt td {
     display: flex;
@@ -884,7 +1282,7 @@ h3 .more {
     flex: 0 0 auto;
     content: attr(data-l);
     color: var(--faint);
-    font-size: 12px;
+    font-size: 12.5px;
     text-align: left;
   }
   .rt td.act {
@@ -896,15 +1294,25 @@ h3 .more {
   }
 }
 
-/* ---------- added: auth screen, toasts, misc ---------- */
+/* ---------- sign-in screens, toasts, misc ---------- */
 .auth {
   max-width: 420px;
   margin: 10vh auto;
   padding: 0 16px;
 }
+.authtop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
 .auth h2 {
   font-size: 24px;
+  font-weight: 750;
   margin-bottom: 6px;
+}
+.auth .card {
+  padding: 24px;
 }
 .auth .card > * + * {
   margin-top: 12px;
@@ -915,6 +1323,7 @@ h3 .more {
   color: var(--accent);
   cursor: pointer;
   font: inherit;
+  font-weight: 600;
   padding: 0;
 }
 .err {
@@ -926,20 +1335,23 @@ h3 .more {
   left: 50%;
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  background: var(--sel);
-  border: 1px solid var(--focus);
+  background: var(--text);
+  color: var(--bg);
   border-radius: 12px;
-  padding: 10px 16px;
+  padding: 11px 16px;
   font-size: 14px;
+  font-weight: 550;
   z-index: 10;
   max-width: 92vw;
+  box-shadow: var(--shadow-lg);
   display: none;
 }
 #toast.show {
   display: block;
 }
 #toast.bad {
-  border-color: var(--bad);
+  background: var(--bad);
+  color: #fff;
 }
 .plan {
   font-size: 12px;
@@ -951,9 +1363,6 @@ h3 .more {
 button:disabled {
   opacity: 0.5;
   cursor: default;
-}
-nav a {
-  text-decoration: none;
 }
 [hidden] {
   display: none !important;
@@ -967,17 +1376,21 @@ nav a {
 :root[lang="lo"] body {
   line-height: 1.7;
 }
-:root[lang="lo"] :is(label, nav a em, nav h6, th, .tag, .plan) {
-  font-size: 13px;
+:root[lang="lo"] :is(label, nav a em, th, .tag, .plan, .planbox, .chips span) {
+  font-size: 13.5px;
 }
-:root[lang="lo"] :is(.clk, .eng, h3 small, .mut, .err) {
+:root[lang="lo"] :is(.clk, .shopline, h3 small, .mut, .err, .sh, .netline) {
   font-size: 14px;
 }
+:root[lang="lo"] #nav h6 {
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
 @media (max-width: 700px) {
-  /* The phone table turns each row into labelled lines, so these two carry most
+  /* The phone table turns each row into labelled lines, so these carry most
      of the Lao a shop owner actually reads. */
-  :root[lang="lo"] :is(.sh, .rt td:before) {
-    font-size: 13px;
+  :root[lang="lo"] .rt td:before {
+    font-size: 13.5px;
   }
   :root[lang="lo"] .btn {
     font-size: 14px;
@@ -989,7 +1402,7 @@ nav a {
   display: flex;
   gap: 8px;
   align-items: center;
-  margin-top: 4px;
+  margin-top: 5px;
 }
 .tools > input {
   flex: 1 1 auto;
@@ -1017,14 +1430,74 @@ label small {
   color: var(--in);
 }
 .tag.durable {
+  background: var(--hover-bg);
   color: var(--muted);
-}
-nav a em.warn {
-  border-color: var(--warn);
 }
 tr.void td {
   text-decoration: line-through;
   opacity: 0.55;
+}
+
+/* ---------- screen extras ---------- */
+/* Dashboard: which currency the money shows in, small, above the tiles. */
+.curpick {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.curpick select {
+  width: auto;
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+/* PC: the screen's name is in the header, so the Products card keeps only
+   its line and buttons. A phone has no header title: the card shows it. */
+@media (min-width: 901px) {
+  main > .top h2 {
+    display: none;
+  }
+}
+/* Products on a phone: the name on top with the ⋮ menu beside it, then the
+   numbers as one wrapped line of small labelled values. */
+@media (max-width: 700px) {
+  .invt tr:not(.bd):not(.tmore) {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    padding: 12px 44px 12px 0;
+  }
+  .invt tr > td.nm {
+    order: -1;
+    flex: 1 1 100%;
+    display: block;
+    text-align: left;
+    font-weight: 600;
+  }
+  .invt tr > td.nm:before {
+    content: none;
+  }
+  .invt tr:not(.bd):not(.tmore) > td:not(.nm):not(.act) {
+    display: inline-flex;
+    gap: 5px;
+    padding: 0;
+    font-size: 13px;
+  }
+  .invt tr > td.act {
+    position: absolute;
+    top: 6px;
+    right: 0;
+    padding: 0;
+  }
+}
+/* The scanner: what the scan does, in big letters. */
+#mode {
+  font-weight: 650;
+  color: var(--accent);
+  border-color: var(--focus);
+  background: var(--sel);
 }
 
 /* ---------- camera with the AR overlay ---------- */
@@ -1032,9 +1505,9 @@ tr.void td {
   position: relative;
   max-width: 560px;
   margin: 12px auto 0;
-  border-radius: 12px;
+  border-radius: 16px;
   overflow: hidden;
-  background: #000;
+  background: #14111f;
 }
 .cam video {
   display: block;
@@ -1078,27 +1551,22 @@ tr.void td {
 /* ---------- the till ---------- */
 .pos {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 22px;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 18px;
   align-items: start;
 }
 .pos > div:first-child > * + * {
-  margin-top: 22px;
-}
-/* The cart's width decides how a cart line is laid out, not the screen's:
-   on a laptop the cart column can be as narrow as a phone (#8). */
-.pos > div:first-child {
-  container-type: inline-size;
+  margin-top: 18px;
 }
 @media (max-width: 1300px) {
   .pos {
-    grid-template-columns: minmax(0, 1fr) 300px;
-    gap: 18px;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 14px;
   }
 }
-/* The payment card's own column, as tall as the cart beside it. The card
-   stays in view while the cart scrolls, but only within this column, so it
-   can never slide down over Today's sales below. */
+/* The payment card's own column, as tall as the left side. The card stays in
+   view while the page scrolls, but only within this column, so it can never
+   slide down over Today's sales below. */
 .paycol {
   align-self: stretch;
 }
@@ -1109,26 +1577,101 @@ tr.void td {
   position: sticky;
   top: 16px;
 }
-.pay .sh {
-  margin-top: 10px;
+.pay > h3 {
+  align-items: center;
 }
-.pay .n {
-  margin: 4px 0 0;
+.pay > h3 small {
+  margin-right: auto;
 }
-.pay .n.big {
-  font-size: clamp(30px, 7vw, 42px);
+.pay .clr {
+  border: 0;
+  background: none;
+  padding: 4px 2px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--bad);
+  cursor: pointer;
 }
-.seg {
+/* A long sale scrolls inside the card, so the totals and Charge stay in sight. */
+#cart {
+  max-height: 42vh;
+  overflow-y: auto;
+  margin: 6px -4px 0;
+  padding: 0 4px;
+}
+.sums {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+.sums label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.sums label input {
+  margin: 0;
+  width: 130px;
+  min-height: 36px;
+  padding: 6px 10px;
+  text-align: right;
+}
+.sums small {
+  display: block;
+  margin-top: 6px;
+}
+.totl {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
   margin-top: 14px;
 }
-.seg > button {
+.totl span {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.pay .n {
+  margin: 0;
+}
+.pay .n.big {
+  font-size: clamp(30px, 7vw, 40px);
+}
+/* Two or more choices side by side, the chosen one raised (Cash | Transfer). */
+.seg {
+  margin-top: 14px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--hover-bg);
+}
+.seg > button,
+.row.seg > .g {
   flex: 1 1 0;
   justify-content: center;
+  border-color: transparent;
+  background: none;
+  min-height: 38px;
+  color: var(--muted);
+}
+.seg > button:hover {
+  background: none;
+  border-color: transparent;
+  color: var(--text);
 }
 .seg > button.on {
-  background: var(--cta);
-  border-color: var(--focus);
-  color: #fff;
+  background: var(--card-bg);
+  border-color: var(--card-line);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(22, 19, 43, 0.12);
 }
 /* Bank QR: always black on white with a white border, or bank apps can't read it in the dark theme. */
 .payqr {
@@ -1187,24 +1730,96 @@ tr.void td {
   font-size: clamp(30px, 8vw, 48px);
   margin-top: 10px;
 }
+/* Cash received: the amounts a customer is likely to hand over, as pills. */
 .quick {
   margin-top: 8px;
+  gap: 6px;
 }
 .quick > .g {
-  flex: 1 1 40%;
+  flex: 1 1 auto;
   justify-content: center;
-  padding: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 99px;
+  font-size: 13px;
+}
+.chgl {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: 12px;
+}
+.chgl .n {
+  font-size: 24px;
+}
+.chgbar {
+  margin-top: 16px;
 }
 .charge {
   width: 100%;
   justify-content: center;
-  font-size: 20px;
-  padding: 16px;
-  margin-top: 18px;
+  font-size: 18px;
+  min-height: 54px;
+  border-radius: 12px;
 }
-.pay > .g.mt {
-  width: 100%;
-  justify-content: center;
+/* Quick add: big tiles of the best sellers, one tap adds one. */
+.fav {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.fv {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 96px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--card-line);
+  background: var(--card-bg);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    transform 0.1s;
+}
+.fv:hover {
+  border-color: var(--focus);
+}
+.fv:active {
+  transform: scale(0.98);
+}
+.fv b {
+  font-weight: 650;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.fv > span {
+  font-weight: 750;
+  color: var(--accent);
+}
+.fv small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.fv small.warn {
+  color: var(--warn);
+}
+.fv small.bad {
+  color: var(--bad);
+}
+.fv.off {
+  cursor: default;
+  border-style: dashed;
+  background: none;
+}
+.fv.off > span {
+  color: var(--warn);
+  font-weight: 650;
 }
 .sug {
   display: flex;
@@ -1218,57 +1833,115 @@ tr.void td {
   justify-content: space-between;
   flex-wrap: wrap;
   text-align: left;
+  white-space: normal;
 }
 .sug small {
   color: var(--faint);
 }
-table.cart td {
-  white-space: normal;
-  vertical-align: middle;
-}
+/* − qty + in one rounded box, as on the design. */
 .cart .qty {
+  justify-self: start;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  overflow: hidden;
 }
 .cart .qty input {
-  width: 64px;
-  margin: 0 4px;
-  padding: 8px 4px;
+  width: 46px;
+  min-height: 36px;
+  margin: 0;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 0;
   text-align: center;
+  font-weight: 650;
+  -moz-appearance: textfield;
 }
-.cart .qty button,
+.cart .qty input::-webkit-inner-spin-button,
+.cart .qty input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+}
+.cart .qty button {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 0;
+  color: var(--accent);
+  font-size: 16px;
+}
 .cart td > button {
-  padding: 8px 12px;
+  min-height: 36px;
+  padding: 6px 10px;
 }
 .cart .lt {
   text-align: right;
-  font-weight: 600;
+  font-weight: 650;
 }
 @media (max-width: 900px) {
   .pos {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: 14px;
+    padding-bottom: 96px;
   }
   .pay {
     position: static;
   }
+  #cart {
+    max-height: none;
+  }
+  /* Charge: pinned above the tab bar, so it is always one tap away. Its foot
+     is room for the round Scan button, which stands up out of the tab bar. */
+  .chgbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+    z-index: 6;
+    margin: 0;
+    padding: 10px 14px 28px;
+    background: var(--panel);
+    border-top: 1px solid var(--card-line);
+  }
+  .more .chgbar {
+    display: none;
+  }
+  .seg > button,
+  .row.seg > .g {
+    min-height: 44px;
+  }
+  /* A message shows above the Charge bar, not over it. */
+  body:has(.chgbar) #toast {
+    bottom: calc(176px + env(safe-area-inset-bottom, 0px));
+  }
+  .fav {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .fv {
+    min-height: 84px;
+  }
 }
-@container (max-width: 560px) {
-  /* A narrow cart (a phone, or a laptop): name on top, quantity and total below it. */
-  table.cart tr {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  table.cart td {
-    border: 0;
-    padding: 0;
-  }
-  table.cart td.nm {
-    grid-column: 1 / -1;
-  }
+/* A cart line: the name on top, quantity and amount below it. */
+table.cart tr {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+table.cart td {
+  border: 0;
+  padding: 0;
+  white-space: normal;
+  vertical-align: middle;
+}
+table.cart td.nm {
+  grid-column: 1 / -1;
 }
 
 /* ---------- receipt, on screen and on paper ---------- */
@@ -1697,16 +2370,6 @@ tr.hot td {
   gap: 6px;
   flex-wrap: wrap;
 }
-img.thumb {
-  width: 36px;
-  height: 36px;
-  object-fit: cover;
-  border-radius: 6px;
-  vertical-align: middle;
-  margin-right: 8px;
-  float: left;
-  border: 1px solid var(--line);
-}
 /* A till search result with a photo: picture left, name and price beside it. */
 .sug button.hasph {
   justify-content: flex-start;
@@ -1911,7 +2574,7 @@ button.bt.on .chev {
     font-size: 22px;
   }
   #toast {
-    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(100px + env(safe-area-inset-bottom, 0px));
   }
 }
 

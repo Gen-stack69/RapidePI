@@ -11,7 +11,7 @@ import { authErrKey } from "./lib/autherr.js";
 const shell = (inner) => {
   $("#app").hidden = true;
   $("#auth").hidden = false;
-  $("#auth").innerHTML = `<div class="auth"><div class="brand" style="margin-bottom:18px;justify-content:space-between"><h1>RAPIDÉ<em>POS-IMS</em></h1><button class="btn" data-act="theme" type="button">☾</button></div>${inner}</div>`;
+  $("#auth").innerHTML = `<div class="auth"><div class="authtop"><span class="brand"><span class="logo" aria-hidden="true">R</span><h1>RAPIDÉ<em>POS-IMS</em></h1></span><button class="btn" data-act="theme" type="button">☾</button></div>${inner}</div>`;
   showTheme();
 };
 

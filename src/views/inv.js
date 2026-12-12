@@ -6,6 +6,7 @@ import { SIGN } from "../lib/rates.js";
 import { blockTag, blockBtns } from "./exp.js";
 import { usesPlaces } from "../scanner.js";
 import { STEP, moreRow } from "../lib/more.js";
+import { ic } from "../lib/icons.js";
 
 // q: search text. f: all | consumable | durable | soon | expired | loss. s: sort order (SORTS)
 // open: products whose batch list is rolled down (kept while the list redraws).
@@ -206,18 +207,21 @@ function rowOf(s, i, q, ro, l, bats, where, packsOf, boxes, waits) {
   )}${td(
     7,
     fmt(i.qty * i.cost),
-  )}<td class="act">${ro ? "" : `<button class="g" data-act="adj" data-id="${id}" data-dir="1" title="${E(
-    t("tip.addStock"),
-  )}">＋</button> <button class="g" data-act="adj" data-id="${id}" data-dir="-1" title="${E(
-    t("tip.removeStock"),
-  )}">－</button> <button class="g" data-act="editItem" data-id="${id}" title="${E(t("tip.edit"))}">✎</button>${
-    isOwner()
-      ? ` <button class="g" data-act="delItem" data-id="${id}" title="${E(t("tip.delete"))}">🗑</button>`
-      : ""
-  } <button class="g" data-act="addPack" data-id="${id}" title="${E(t("tip.addPack"))}">📦</button> <button class="g" data-act="itemLabels" data-id="${id}" title="${E(
-    t("tip.labels"),
-  )}">🏷️</button>`}</td></tr>${detail}`;
+  )}<td class="act">${ro ? "" : menu(i, id)}</td></tr>${detail}`;
 }
+
+// A product's actions, in one ⋮ menu (main.js opens and places it).
+const menu = (i, id) => {
+  const item = (act, icon, tip, more = "") => `<button type="button" class="g${act == "delItem" ? " bad" : ""}" data-act="${act}" data-id="${id}"${more}>${icon} ${t(tip)}</button>`;
+  return `<details class="menu"><summary title="${E(t("inv.actions"))}" aria-label="${E(t("inv.actions"))}">${ic("dots")}</summary><div>${[
+    item("adj", "＋", "tip.addStock", ' data-dir="1"'),
+    item("adj", "－", "tip.removeStock", ' data-dir="-1"'),
+    item("editItem", "✎", "tip.edit"),
+    item("addPack", "📦", "tip.addPack"),
+    item("itemLabels", "🏷️", "tip.labels"),
+    isOwner() ? item("delItem", "🗑", "tip.delete") : "",
+  ].join("")}</div></details>`;
+};
 
 const FILTERS = ["all", "consumable", "durable", "soon", "expired", "loss"];
 // The batch numbers of a product's batches, soonest date first, each once:
@@ -251,13 +255,18 @@ function sortBy(L, next) {
 export default function inv(s) {
   return `<div class="card"><div class="row"><input id="q" placeholder="${E(t("inv.search"))}" value="${E(
     ui.q,
-  )}" data-input="search"><select data-input="invFilter">${FILTERS.filter((f) => f != "loss" || !cashierUi()).map(
-    (f) => `<option value="${f}"${f == ui.f ? " selected" : ""}>${t("inv.f." + f)}</option>`,
-  ).join("")}</select><select data-input="invSort" aria-label="${E(t("inv.sortBy"))}">${SORTS.map(
+  )}" data-input="search"><select data-input="invSort" aria-label="${E(t("inv.sortBy"))}">${SORTS.map(
     (k) => `<option value="${k}"${k == ui.s ? " selected" : ""}>${t("inv.s." + k)}</option>`,
   ).join("")}</select>${
     cashierUi() ? "" : `<button class="g" data-act="invLabels">🏷️ ${t("lbl.print")}</button><button class="g" data-act="blockFind">${t("blk.find")}</button>`
-  }</div></div><div class="card ts"><table class="rt"><thead><tr>${COLS.map(
+  }</div><div class="chips" role="radiogroup" aria-label="${E(t("inv.filterBy"))}">${FILTERS.filter((f) => f != "loss" || !cashierUi())
+    .map(
+      (f) =>
+        `<label><input type="radio" name="invf" value="${f}" data-input="invFilter"${f == ui.f ? " checked" : ""}><span>${t("inv.f." + f)}${
+          f == "all" ? ` · ${num(s.items.length)}` : ""
+        }</span></label>`,
+    )
+    .join("")}</div></div><div class="card ts"><table class="rt invt"><thead><tr>${COLS.map(
     (k) => `<th>${t(k)}</th>`,
   ).join("")}<th></th></tr></thead><tbody id="tb">${rows(s)}</tbody></table></div>`;
 }

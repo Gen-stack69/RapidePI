@@ -6,7 +6,8 @@ import { dt } from "../lib/util.js";
 import { saleNo, moveFlow } from "../data/apply.js";
 import { reasonLabel, whoShort, whoOf, kinds, writeOffsIn } from "../lib/report.js";
 import { errText } from "../i18n/index.js";
-import { isOwner } from "../data/store.js";
+import * as store from "../data/store.js";
+import { ic } from "../lib/icons.js";
 import { waitingBoxes } from "../data/fields.js";
 
 // What needs a person after work done offline: stock that went below zero,
@@ -57,7 +58,7 @@ function waiting(s) {
     .map(
       ({ p, n, it }) =>
         `<tr><td><b>${E(it.sku)}</b> ${E(it.name)}</td><td class="warn">${t("box.row", { n: num(n), pack: E(p.name) })}</td><td class="act">${
-          isOwner() || !+p.price ? `<button class="g" data-act="countPack" data-id="${E(p.id)}">${t("box.count")}</button>` : ""
+          store.isOwner() || !+p.price ? `<button class="g" data-act="countPack" data-id="${E(p.id)}">${t("box.count")}</button>` : ""
         }</td></tr>`,
     )
     .join("")}</table></div>`;
@@ -71,7 +72,26 @@ try {
 
 // One tile: a link to the screen that deals with it.
 const tile = (href, tone, icon, label, value, sub, cl = "") =>
-  `<a class="card tile" href="#${href}"><i class="ic ${tone}">${icon}</i><span><span class="sh">${label}</span><b class="n ${cl}">${value}</b><small>${sub}</small></span><em>›</em></a>`;
+  `<a class="card tile" href="#${href}"><i class="ic ${tone}">${ic(icon)}</i><span><span class="sh">${label}</span><b class="n ${cl}">${value}</b><small>${sub}</small></span></a>`;
+
+// What makes the numbers below wrong until someone fixes it: products with no
+// expiry date (counted as Expiry & waiting does: consumables with stock that
+// has no date), cost or minimum, and (with a server) a device that can't sell.
+// Each links to the screen where it is fixed. Nothing to fix: no box.
+function attention(s) {
+  const dated = s.lots.reduce((m, l) => m.set(l.item_id, (m.get(l.item_id) || 0) + +l.qty), new Map()),
+    I = s.items,
+    rows = [
+      [I.filter((i) => i.kind == "consumable" && +i.qty > (dated.get(i.id) || 0)).length, "dash.attn.noDate", "dash.attn.addDates", "#exp"],
+      [I.filter((i) => !(+i.cost > 0)).length, "dash.attn.noCost", "dash.attn.addCosts", "#inv"],
+      [I.filter((i) => !(+i.min_qty > 0)).length, "dash.attn.noMin", "dash.attn.setMins", "#inv"],
+      [store.configured && !store.myTill() ? 1 : 0, "dash.attn.noTill", "dash.attn.setTill", "#sys"],
+    ].filter(([n]) => n);
+  if (!rows.length) return "";
+  return `<div class="card attn"><h3>${ic("alert")} ${t("dash.attn")}</h3><p>${t("dash.attn.sub")}</p><div class="grid">${rows
+    .map(([n, what, fix, href]) => `<a href="${href}"><b>${num(n)}</b><span>${t(what)}</span><em>${t(fix)} →</em></a>`)
+    .join("")}</div></div>`;
+}
 
 // Chrome has no Lao day names (it falls back to English).
 const LO_DAYS = ["ອາທິດ", "ຈັນ", "ອັງຄານ", "ພຸດ", "ພະຫັດ", "ສຸກ", "ເສົາ"];
@@ -143,20 +163,12 @@ function salesChart(s) {
 }
 
 function flowChart(s) {
-  const v = moveFlow(s.movements, s.sales),
-    [inb, ob] = v,
-    mx = Math.max(1, ...v);
-  return `<div class="card"><h3>${t("dash.move")}<small>${t(
-    "dash.last30",
-  )}</small></h3><div style="display:flex;align-items:flex-end;gap:8%;height:180px;margin:20px 0 8px;padding:0 6%;border-bottom:1px solid var(--edge);background:repeating-linear-gradient(var(--grid) 0 1px,transparent 1px 40px)">${v
-    .map(
-      (x, j) =>
-        `<div style="flex:1;height:${(x / mx) * 100}%;min-height:2px;background:${["var(--in)", "var(--out)"][j]};border-radius:6px 6px 0 0"></div>`,
-    )
-    .join("")}</div><div class="mut" style="display:flex;justify-content:space-around;text-align:center;gap:6px"><span>${t(
-    "dash.received",
-    { n: num(inb) },
-  )}</span><span>${t("dash.shipped", { n: num(ob) })}</span></div></div>`;
+  const [inb, ob] = moveFlow(s.movements, s.sales),
+    mx = Math.max(1, inb, ob),
+    bar = (v, cls) => `<i${cls}><i style="width:${(v / mx) * 100}%"></i></i>`;
+  return `<div class="card"><h3>${t("dash.move")}<small>${t("dash.last30")}</small></h3><div class="flow"><p>${t("dash.received", { n: num(inb) })}<b class="in">+${num(
+    inb,
+  )}</b></p>${bar(inb, "")}<p>${t("dash.shipped", { n: num(ob) })}<b class="out">−${num(ob)}</b></p>${bar(ob, ' class="o"')}</div></div>`;
 }
 
 // The latest sales and stock changes: a short record of what happened.
@@ -170,7 +182,7 @@ function activity(s) {
     rows = [
       ...s.sales.map((x) => ({
         at: x.created_at,
-        ic: "🧾",
+        ic: "receipt",
         tone: "t-in",
         what:
           t(x.status == "void" ? "act.void" : "act.sale", { n: E(saleNo(x)) }) +
@@ -187,7 +199,7 @@ function activity(s) {
           const k = kind.of(m);
           return {
             at: m.created_at,
-            ic: m.type == "in" ? "▲" : "▼",
+            ic: m.type == "in" ? "down" : "up",
             tone: m.type == "in" ? "t-val" : "t-warn",
             what: t(k == "counted" ? (m.type == "in" ? "act.k.countIn" : "act.k.countOut") : k == "other" ? (m.type == "in" ? "act.in" : "act.out") : "act.k." + k, {
               n: num(Math.abs(+m.qty)),
@@ -201,7 +213,7 @@ function activity(s) {
       // Each customer return (035): the money given back, and for which receipt.
       ...[...refunds.values()].map((list) => ({
         at: list[0].created_at,
-        ic: "↩",
+        ic: "undo",
         tone: "t-warn",
         what: tn("act.refund", list.reduce((a, r) => a + +r.qty, 0), { no: E(sale.has(list[0].sale_id) ? saleNo(sale.get(list[0].sale_id)) : "…") }),
         amt: "−" + fmtIn(list.reduce((a, r) => a + +r.refund, 0), ui.cur),
@@ -216,7 +228,7 @@ function activity(s) {
       ? `<ul class="feed">${rows
           .map(
             (r) =>
-              `<li><i class="ic ${r.tone}">${r.ic}</i><span><b>${r.what}</b><small>${dt(r.at)}${r.who ? " · " + E(t("dash.by", { who: r.who })) : ""}</small></span><em>${r.amt}</em></li>`,
+              `<li><i class="ic ${r.tone}">${ic(r.ic, 16)}</i><span><b>${r.what}</b><small>${dt(r.at)}${r.who ? " · " + E(t("dash.by", { who: r.who })) : ""}</small></span><em>${r.amt}</em></li>`,
           )
           .join("")}</ul>`
       : s.items.length
@@ -232,7 +244,7 @@ function activity(s) {
 // anything off in either week.
 const WEEK = 7 * 864e5;
 function writeOffs(s) {
-  if (!isOwner()) return "";
+  if (!store.isOwner()) return "";
   const now = Date.now(),
     [cur, last] = writeOffsIn(s, [
       [now - WEEK, Infinity],
@@ -296,30 +308,32 @@ export default function dash(s) {
     day = new Date().toDateString(),
     sold = s.sales.filter((x) => x.status != "void" && new Date(x.created_at).toDateString() == day),
     given = (s.returns || []).filter((r) => new Date(r.created_at).toDateString() == day).reduce((a, r) => a + +r.refund, 0),
-    dated = s.lots.filter((l) => status(l.expiry) != "ok");
-  const pick = `<div class="row" style="justify-content:flex-end;margin-bottom:10px"><span class="mut">${t(
-    "dash.showIn",
-  )}</span><select data-input="dashCur" aria-label="${E(t("dash.showIn"))}">${CUR.map(
+    dated = s.lots.filter((l) => status(l.expiry) != "ok"),
+    wo = writeOffs(s);
+  // Which currency the money shows in: a small switch above the tiles.
+  const pick = `<div class="curpick"><span class="mut">${t("dash.showIn")}</span><select data-input="dashCur" aria-label="${E(t("dash.showIn"))}">${CUR.map(
     (c) => `<option value="${c}"${c == ui.cur ? " selected" : ""}>${SIGN[c]} ${c}</option>`,
   ).join("")}</select></div>`;
-  return `${pick}<div class="stats">${[
-    tile("rep", "t-in", "🧾", t("dash.sales"), fmtIn(sold.reduce((a, x) => a + +x.total, 0) - given, ui.cur), tn("dash.sales.sub", sold.length) + (given ? " · " + t("ret.today", { total: fmtIn(given, ui.cur) }) : ""), "in"),
-    tile("inv", "t-warn", "⚠", t("dash.low"), num(lo), t("dash.low.of", { n: num(I.length) }), lo ? "warn" : ""),
+  return `${pick}${attention(s)}<div class="stats">${[
+    tile("rep", "t-in", "receipt", t("dash.sales"), fmtIn(sold.reduce((a, x) => a + +x.total, 0) - given, ui.cur), tn("dash.sales.sub", sold.length) + (given ? " · " + t("ret.today", { total: fmtIn(given, ui.cur) }) : ""), "in"),
+    tile("inv", "t-warn", "alert", t("dash.low"), num(lo), t("dash.low.of", { n: num(I.length) }), lo ? "warn" : ""),
     tile(
       "exp",
       "t-bad",
-      "⏳",
+      "clock",
       t("dash.expiring"),
       num(dated.reduce((a, l) => a + +l.qty, 0)),
       tn("dash.expiring.sub", dated.length),
       dated.length ? "warn" : "",
     ),
-    tile("inv", "t-val", SIGN[ui.cur], t("dash.value"), fmtIn(val, ui.cur), t("dash.value.more", { retail: fmtIn(retail, ui.cur), n: num(units) })),
+    tile("inv", "t-val", "box", t("dash.value"), fmtIn(val, ui.cur), t("dash.value.more", { retail: fmtIn(retail, ui.cur), n: num(units) })),
   ].join("")}</div>
 ${checkLine(s)}${blockedLine(s)}
 ${checks(s)}
 ${waiting(s)}
-${writeOffs(s)}
 <div class="charts">${salesChart(s)}${flowChart(s)}</div>
-${activity(s)}`;
+${
+  // the write-offs card beside Recent activity, as on the design (owner only)
+  wo ? `<div class="charts">${activity(s)}${wo}</div>` : activity(s)
+}`;
 }
