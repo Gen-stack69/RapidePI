@@ -4,7 +4,7 @@ import { $, E, download } from "./util.js";
 import { t, lang } from "../i18n/index.js";
 import { saleNo, unplaced } from "../data/apply.js";
 import { today as localToday } from "./expiry.js";
-import { report, orderReport, orderNo, linesOf, toCome, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf, placeCode, placeOrder, kinds, dmy, staffWork } from "./report.js";
+import { report, orderReport, orderNo, linesOf, toCome, fmtNum, NUM, labelSpan, reportSheet, dataSheet, reasonLabel, whoOf, placeCode, placeOrder, kinds, dmy, staffWork, writeOffsIn } from "./report.js";
 import { xlsxBlob } from "./xlsxw.js";
 import { repRange, inRange, DATED, ordered } from "./range.js";
 import regularUrl from "../assets/fonts/pdf-regular.ttf?url";
@@ -246,13 +246,25 @@ export const sets = (s) => {
   };
 };
 
-// Staff activity: one row per person and day (one name lookup per person).
+// Staff activity: one row per person and day (one name lookup per person),
+// with what their write-offs that day were worth at today's cost.
 function staffCsv(s) {
   const known = new Map(),
-    name = (id) => (known.has(id) ? known.get(id) : known.set(id, whoOf(s, id)).get(id));
+    name = (id) => (known.has(id) ? known.get(id) : known.set(id, whoOf(s, id)).get(id)),
+    work = staffWork(s),
+    days = [...new Set(work.map((r) => r.day))],
+    at = new Map(days.map((d, i) => [d, i])),
+    wo = writeOffsIn(
+      s,
+      days.map((d) => {
+        const a = new Date(d + "T00:00:00").getTime();
+        return [a, a + 864e5];
+      }),
+    ),
+    woValue = (r) => wo[at.get(r.day)].find((p) => p.who == r.who)?.value || 0;
   return [
-    ["Date", "Person", "Receipts", "Sales (LAK)", "Voids", "Returns", "Received", "Scanned for checking", "Checked", "Shipped out", "Written off", "Count corrections", "Other stock changes", "Moves between places", "Actions", "First", "Last"],
-    ...staffWork(s)
+    ["Date", "Person", "Receipts", "Sales (LAK)", "Voids", "Returns", "Received", "Scanned for checking", "Checked", "Shipped out", "Written off", "Written off (LAK)", "Count corrections", "Other stock changes", "Moves between places", "Actions", "First", "Last"],
+    ...work
       .sort((a, b) => a.day.localeCompare(b.day) || name(a.who).localeCompare(name(b.who)))
       .map((r) => [
         r.day,
@@ -266,6 +278,7 @@ function staffCsv(s) {
         r.checked,
         r.shipped,
         r.writtenOff,
+        woValue(r),
         r.counted,
         r.other,
         r.moves,
