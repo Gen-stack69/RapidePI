@@ -2113,6 +2113,59 @@ await ok("a delivery scanned long ago and checked lately stays on the device", a
   eq(out.waiting.map((w) => w.id).join(), "w1", "checked lately kept, checked long ago dropped");
 });
 
+await ok("write-offs by person: value at today's cost, by reason; sales and counts left out", async () => {
+  const { writeOffsBy } = await import("../src/lib/report.js");
+  const { t } = await import("../src/i18n/index.js");
+  const now = Date.UTC(2026, 11, 12, 12),
+    ago = (d) => new Date(now - d * 864e5).toISOString(),
+    s = {
+      items: [
+        { id: "a", sku: "A", cost: 1000 },
+        { id: "b", sku: "B", cost: 250 },
+      ],
+      movements: [
+        { id: "1", item_id: "a", sku: "A", type: "out", qty: 3, reason_code: "expired", created_by: "mgr", created_at: ago(1) },
+        { id: "2", item_id: "b", sku: "B", type: "out", qty: 4, reason_code: "damaged", created_by: "mgr", created_at: ago(2) },
+        { id: "3", item_id: "a", sku: "A", type: "out", qty: 10, reason_code: "theft", created_by: "own", created_at: ago(3) },
+        // a write-off from before reasons: an expired batch
+        { id: "4", item_id: "a", sku: "A", type: "out", qty: 1, note: "written off", created_by: "mgr", created_at: ago(9) },
+        // not write-offs: a sale, a count correction, stock received
+        { id: "5", item_id: "a", sku: "A", type: "out", qty: 5, sale_id: "x", created_by: "mgr", created_at: ago(1) },
+        { id: "6", item_id: "a", sku: "A", type: "out", qty: 2, reason_code: "count", created_by: "mgr", created_at: ago(1) },
+        { id: "7", item_id: "a", sku: "A", type: "in", qty: 9, note: "scan", created_by: "mgr", created_at: ago(1) },
+        // a product since deleted: found by its sku, else worth 0 but still counted
+        { id: "8", item_id: null, sku: "B", type: "out", qty: 2, reason_code: "own_use", created_by: "left", created_at: ago(4) },
+        { id: "9", item_id: null, sku: "GONE", type: "out", qty: 7, reason_code: "damaged", created_by: "left", created_at: ago(4) },
+      ],
+    };
+  const week = writeOffsBy(s, now - 7 * 864e5);
+  eq(week.map((p) => p.who).join(), "own,mgr,left", "biggest value first");
+  const mgr = week.find((p) => p.who == "mgr");
+  eq(mgr.n, 2, "mgr: 2 write-offs this week (not the sale, count or delivery)");
+  eq(mgr.value, 3 * 1000 + 4 * 250, "mgr: value at today's cost");
+  eq(mgr.reasons.expired.value + "|" + mgr.reasons.damaged.n, "3000|1", "mgr: by reason");
+  const left = week.find((p) => p.who == "left");
+  eq(left.n + "|" + left.value, "2|500", "a deleted product: by sku, else 0, still counted");
+  const before = writeOffsBy(s, now - 14 * 864e5, now - 7 * 864e5);
+  eq(before.length + "|" + before[0].reasons.expired.n, "1|1", "the week before: the old write-off, as expired");
+  eq(writeOffsBy(s).reduce((a, p) => a + p.n, 0), 6, "no dates: everything");
+  const { writeOffsIn } = await import("../src/lib/report.js");
+  const [w1, w2] = writeOffsIn(s, [[now - 7 * 864e5, Infinity], [now - 14 * 864e5, now - 7 * 864e5]]);
+  eq(w1.reduce((a, p) => a + p.n, 0) + "|" + w2.reduce((a, p) => a + p.n, 0), "5|1", "two weeks in one pass: same as asking for each");
+  eq(JSON.stringify(w1), JSON.stringify(week), "this week matches writeOffsBy");
+  // the Staff activity export: a "Write-offs by person" table, a column per reason used
+  const R = report(
+    { ...s, sales: [], returns: [], waiting: [], transfers: [], shop: { name: "T" }, user: { id: "own", email: "owner@x.la" }, role: "owner", names: [{ user_id: "mgr", email: "somchai@x.la", role: "manager" }] },
+    "Staff",
+  );
+  const wt = R.tables.find((x) => x.cols.some((c) => c.h == t("reason.theft")));
+  eq(!!wt, true, "the write-off table is in the Staff report");
+  eq(wt.cols.slice(5).map((c) => c.h).join(), ["expired", "damaged", "theft", "own_use"].map((c) => t("reason." + c)).join(), "reason columns in form order");
+  const row = wt.groups[0].rows.find((r) => String(r[1]).startsWith("somchai"));
+  eq(row.slice(3, 6).join("|"), "3|5000|4000", "somchai: 3 write-offs, 5,000 ₭, 4,000 of it expired");
+  eq(wt.groups[0].total[4], 3000 + 1000 + 1000 + 10000 + 500, "total value");
+});
+
 await ok("Supabase's email and sign-in limits get our own text; other errors pass through", async () => {
   const { authErrKey } = await import("../src/lib/autherr.js");
   eq(authErrKey({ code: "over_email_send_rate_limit", status: 429, message: "email rate limit exceeded" }), "auth.emailLimit", "email limit");

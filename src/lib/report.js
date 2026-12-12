@@ -188,6 +188,52 @@ export function staffWork(s) {
   for (const x of s.transfers || []) add(x.created_by, x.created_at, "moves");
   return [...days.values()].map((r) => ({ ...r, actions: STAFF_KEYS.reduce((a, k) => a + r[k], 0) }));
 }
+// ---------- write-offs by person ----------
+/** What each person wrote off (a write-off, or stock taken out by hand with a
+ * reason) in each of the periods asked for ([from, to] times in ms): how many
+ * times, and what it was worth at the product's cost today (items.cost), in
+ * all and by reason. Biggest value first. Units aren't added up: 12 boxes and
+ * 3 pieces don't make 15 of anything. A PIN proves who did it; this shows the
+ * owner how much (a dishonest manager hides loss as write-offs). One pass for
+ * all the periods: the dashboard asks for two weeks on every redraw, over 30
+ * days of movements (every sale line is one). */
+export function writeOffsIn(s, periods) {
+  // Whether a movement is a write-off doesn't depend on the delivery checks
+  // or returns, so kinds() is built without them.
+  const kind = kinds({ movements: [], waiting: [] }),
+    per = periods.map(() => new Map());
+  // the products by id and sku, made only once a write-off needs a price
+  let byId, bySku;
+  for (const m of s.movements || []) {
+    // the kind first: most movements are sale lines, and reading a date is the slow part
+    if (m.sale_id || m.type != "out" || kind.of(m) != "writtenOff") continue;
+    const v = new Date(m.created_at).getTime(),
+      i = periods.findIndex(([a, b]) => v >= a && v < b);
+    if (i < 0) continue;
+    if (!byId) {
+      byId = new Map(s.items.map((x) => [x.id, x]));
+      bySku = new Map(s.items.map((x) => [x.sku, x]));
+    }
+    const it = byId.get(m.item_id) || bySku.get(m.sku),
+      kip = Math.abs(+m.qty || 0) * (+it?.cost || 0),
+      // a write-off from before reasons (025) was always an expired batch
+      code = m.reason_code || "expired",
+      who = m.created_by || "";
+    let p = per[i].get(who);
+    if (!p) per[i].set(who, (p = { who, n: 0, value: 0, reasons: {} }));
+    const r = (p.reasons[code] ||= { n: 0, value: 0 });
+    p.n++;
+    p.value += kip;
+    r.n++;
+    r.value += kip;
+  }
+  return per.map((m) => [...m.values()].sort((x, y) => y.value - x.value || y.n - x.n));
+}
+/** writeOffsIn for one period (open at either end when left out). */
+export const writeOffsBy = (s, a = -Infinity, b = Infinity) => writeOffsIn(s, [[a, b]])[0];
+/** The reasons in the order the − form lists them (fields.js), then any other. */
+export const REASON_ORDER = ["expired", "damaged", "theft", "own_use", "returned", "other"];
+
 /** A place's code by id ("" for none: Not placed, 033). */
 export const placeCode = (s, id) => (!id ? "" : (s.locations || []).find((l) => l.id == id)?.code || "?");
 /** The places in reading order: each site, then its shelf spots, by code. */
@@ -795,11 +841,21 @@ BUILD.Staff = (s) => {
     ),
     sums = (rows, from, to) => Object.fromEntries(Array.from({ length: to - from + 1 }, (_, i) => [from + i, sum(rows, from + i)])),
     sorted = days.map((r) => r.day).sort();
+  // Write-offs by person, with what they were worth and why (12 Dec): only
+  // the reasons someone used get a column.
+  const wo = writeOffsBy(s),
+    used = new Set(wo.flatMap((p) => Object.keys(p.reasons))),
+    codes = [...REASON_ORDER.filter((c) => used.has(c)), ...[...used].filter((c) => !REASON_ORDER.includes(c))],
+    woCols = [col("no", "c"), col("person"), col("role"), col("w.writtenOff", "n"), col("value", "m"), ...codes.map((c) => ({ h: t("reason." + c), type: "m" }))],
+    woRows = number(wo.map((p) => [p.who ? name(p.who) : t("wo.unknown"), roleOf(s, p.who), p.n, p.value, ...codes.map((c) => p.reasons[c]?.value || "")]));
   return {
     period: sorted.length ? `${dmy(sorted[0])} – ${dmy(sorted[sorted.length - 1])}` : "",
     tables: [
       { title: t("st.selling"), cols: sellCols, groups: [{ title: "", rows: sellRows, total: totalRow(sellCols.length, t("rp.total"), sums(sellRows, 4, 7)) }], grand: null },
       { title: t("st.stock"), cols: stockCols, groups: [{ title: "", rows: stockRows, total: totalRow(stockCols.length, t("rp.total"), sums(stockRows, 2, stockCols.length - 1)) }], grand: null },
+      ...(woRows.length
+        ? [{ title: t("wo.title"), cols: woCols, groups: [{ title: "", rows: woRows, total: totalRow(woCols.length, t("rp.total"), sums(woRows, 3, woCols.length - 1)) }], grand: null }]
+        : []),
       { title: t("st.byDay"), cols: dayCols, groups: [{ title: "", rows: dayRows, total: totalRow(dayCols.length, t("rp.total"), { 3: sum(dayRows, 3) }) }], grand: null },
     ],
     summary: [
@@ -807,6 +863,7 @@ BUILD.Staff = (s) => {
       [t("st.s.actions"), people.reduce((a, p) => a + p.actions, 0), "n"],
       [t("rp.s.receipts"), people.reduce((a, p) => a + p.receipts, 0), "n"],
       [t("st.s.sales"), people.reduce((a, p) => a + p.sales, 0), "m"],
+      [t("wo.s.value"), wo.reduce((a, p) => a + p.value, 0), "m"],
       [t("st.s.note"), "", "s"],
     ],
   };

@@ -4,7 +4,7 @@ import { t, tn, locale, lang } from "../i18n/index.js";
 import { status } from "../lib/expiry.js";
 import { dt } from "../lib/util.js";
 import { saleNo, moveFlow } from "../data/apply.js";
-import { reasonLabel, whoShort, kinds } from "../lib/report.js";
+import { reasonLabel, whoShort, whoOf, kinds, writeOffsIn } from "../lib/report.js";
 import { errText } from "../i18n/index.js";
 import { isOwner } from "../data/store.js";
 import { waitingBoxes } from "../data/fields.js";
@@ -226,6 +226,53 @@ function activity(s) {
   }</div>`;
 }
 
+// Write-offs by person, the last 7 days against the 7 before (owner only):
+// the manager PIN proves who wrote stock off; this shows how much. A value
+// more than double the week before is marked ▲. Hidden when nobody wrote
+// anything off in either week.
+const WEEK = 7 * 864e5;
+function writeOffs(s) {
+  if (!isOwner()) return "";
+  const now = Date.now(),
+    [cur, last] = writeOffsIn(s, [
+      [now - WEEK, Infinity],
+      [now - 2 * WEEK, now - WEEK],
+    ]),
+    before = new Map(last.map((p) => [p.who, p]));
+  if (!cur.length && !before.size) return "";
+  // someone who wrote off only the week before still shows, with 0 this week
+  const rows = [...cur, ...[...before.keys()].filter((w) => !cur.some((p) => p.who == w)).map((who) => ({ who, n: 0, value: 0, reasons: {} }))],
+    l = ["wo.c.person", "wo.c.times", "wo.c.value", "wo.c.before", "wo.c.why"].map((k) => E(t(k))),
+    td = (j, v, cls) => `<td data-l="${l[j]}"${cls ? ` class="${cls}"` : ""}><span class="v">${v}</span></td>`,
+    name = (who) => (who ? whoShort(s, who) || whoOf(s, who) : t("wo.unknown")),
+    why = (p) =>
+      Object.entries(p.reasons)
+        .sort((a, b) => b[1].n - a[1].n || b[1].value - a[1].value)
+        .slice(0, 2)
+        .map(([c, r]) => `${t("reason." + c)} ${num(r.n)}`)
+        .join(" · "),
+    total = (list) => list.reduce((a, p) => a + p.value, 0);
+  return `<div class="card ts"><h3>${t("wo.card")}<a class="more" href="#rep">${t("wo.export")} →</a></h3><p class="mut">${t(
+    "wo.card.sub",
+  )}</p><table class="rt"><thead><tr>${l
+    .map((h) => `<th>${h}</th>`)
+    .join("")}</tr></thead><tbody>${rows
+    .map((p) => {
+      const was = before.get(p.who)?.value || 0,
+        up = p.value > 0 && p.value > 2 * was;
+      return `<tr>${td(0, E(name(p.who)))}${td(1, num(p.n))}${td(2, (up ? "▲ " : "") + fmtIn(p.value, ui.cur), up ? "warn" : "")}${td(
+        3,
+        fmtIn(was, ui.cur),
+        "mut",
+      )}${td(4, E(why(p)))}</tr>`;
+    })
+    .join("")}<tr>${td(0, `<b>${t("rp.total")}</b>`)}${td(1, `<b>${num(rows.reduce((a, p) => a + p.n, 0))}</b>`)}${td(2, `<b>${fmtIn(total(cur), ui.cur)}</b>`)}${td(
+    3,
+    fmtIn(total([...before.values()]), ui.cur),
+    "mut",
+  )}<td></td></tr></tbody></table></div>`;
+}
+
 // Blocked batches (034): still in stock, never sold, so nobody forgets them.
 // Deliveries waiting to be checked (036).
 function checkLine(s) {
@@ -272,6 +319,7 @@ export default function dash(s) {
 ${checkLine(s)}${blockedLine(s)}
 ${checks(s)}
 ${waiting(s)}
+${writeOffs(s)}
 <div class="charts">${salesChart(s)}${flowChart(s)}</div>
 ${activity(s)}`;
 }

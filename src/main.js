@@ -492,11 +492,13 @@ async function itemForm(id, code, start = null) {
 
 // A sell price under the cost (in kip, whatever the cost was typed in), as a
 // warning: selling at a loss can be meant (a loss leader), so it never blocks.
+// No sell price (0) is a note, not a block either: a warehouse keeps items it
+// never sells, or the price isn't decided yet; the till refuses to sell it.
 function belowCost(fm) {
   const el = fm.elements;
   if (!el.cost || !el.price) return "";
   const cost = (+el.cost.value || 0) * kipPer(el.cost_currency?.value || "LAK"),
-    out = [];
+    out = +el.price.value > 0 ? [] : [t("warn.noPrice")];
   for (const [k, key] of [
     ["price", "warn.belowCost"],
     ["price_wholesale", "warn.wBelowCost"],
