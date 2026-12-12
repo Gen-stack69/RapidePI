@@ -2498,5 +2498,38 @@ await ok("the owner resets a manager's PIN", async () => {
   eq((await raw("select count(*) n from user_pins where user_id = $1", [R1])).n, 1, "the owner's own PIN kept");
 });
 
+// ---------- 040: the 027, 029 and 031 versions are closed ----------
+console.log("\nOld versions closed (040)");
+await applyMigration(db, "040_close_old_versions.sql");
+const cPack = (await one(R1, "insert into packs (shop_id, item_id, name, size, barcode) values ($1, $2, 'Case', 6, 'LC-CASE') returning id", [shopR, lItem])).id;
+const OLD40 = [
+  ["adjust_stock 13 args (027)", "select adjust_stock($1, 1::numeric, 'scan', null::date, 'o40-0001', null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric)", [lItem]],
+  ["adjust_stock 14 args (031)", "select adjust_stock($1, 1::numeric, 'scan', null::date, 'o40-0002', null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text)", [lItem]],
+  ["receive_pack 10 args (027)", "select receive_pack($1, 1::numeric, null::date, 'o40-0003', null::timestamptz, false, null::numeric, null::text, null::numeric, null::numeric)", [cPack]],
+  ["receive_pack 11 args (031)", "select receive_pack($1, 1::numeric, null::date, 'o40-0004', null::timestamptz, false, null::numeric, null::text, null::numeric, null::numeric, ''::text)", [cPack]],
+];
+for (const [name, sql, args] of OLD40) await denied(`${name} is refused`, () => as(R1, sql, args));
+{
+  const o = await createOrder(R1, "in", [{ item_id: lItem, qty: 4 }]),
+    line = (await lineOf(o, lItem)).id;
+  await denied("receive_order_line 11 args (029) is refused", () => recvLine(R1, line, 4, { cid: "o40-0005" }));
+  await ok("the newest versions still work", async () => {
+    const before = await stockOf(lItem);
+    await placeAdjust(R1, 2, "n40-0001", binA);
+    await placeAdjust(R1, -1, "n40-0002", null, false, "damaged");
+    await as(R1, "select receive_pack($1, 1::numeric, null::date, 'n40-0003', null::timestamptz, false, null::numeric, null::text, null::numeric, null::numeric, ''::text, null::uuid)", [cPack]);
+    await recvAt(R1, line, 4, null, "n40-0004");
+    eq(await stockOf(lItem), before + 2 - 1 + 6 + 4, "qty");
+    eq(await statusOf(o), "done", "order received");
+  });
+}
+await ok("an approved delivery still adds stock (it calls adjust_stock inside)", async () => {
+  const before = await stockOf(wItem);
+  await hold(R1, "wt-hold-0040", 3);
+  await approve(R1, "wt-hold-0040", 3);
+  eq(await stockOf(wItem), before + 3, "qty");
+});
+await ok("a count still works", async () => eq(+(await one(R1, "select set_stock($1, 7) q", [lItem])).q, 7, "qty"));
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);
