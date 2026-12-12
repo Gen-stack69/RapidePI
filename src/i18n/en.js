@@ -312,6 +312,8 @@ export default {
   "auth.resetNote": "We will email you a link to set a new password.",
   "auth.resetSend": "Send reset link",
   "auth.resetSent": "Check your email for the reset link. It expires in one hour.",
+  "auth.emailLimit": "Too many emails have been sent in the last hour. Please try again in about an hour.",
+  "auth.tooManyTries": "Too many tries from this connection. Please wait a few minutes and try again.",
   "auth.backToSignIn": "Back to sign in",
   "auth.newTitle": "Set a new password",
   "auth.newNote": "Choose a password of at least 8 characters.",
