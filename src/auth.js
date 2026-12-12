@@ -4,6 +4,7 @@ import { t, errText } from "./i18n/index.js";
 import { sb, configured, createShop, joinShop, signOut } from "./data/store.js";
 import { showTheme } from "./lib/theme.js";
 import { pendingJoin } from "./lib/invite.js";
+import { authErrKey } from "./lib/autherr.js";
 
 // The ☀/☾ button is here too, so light mode can be picked before signing in
 // (main.js's click handler runs data-act="theme").
@@ -26,9 +27,13 @@ async function submit(formEl, errEl, fn) {
   $(errEl).textContent = "";
   try {
     const { error } = await fn(Object.fromEntries(new FormData(formEl)));
-    // Auth provider messages come back in English; show them as given.
-    if (error) $(errEl).textContent = error.message;
-    return error ? error.message : "";
+    if (!error) return "";
+    // Auth provider messages come back in English: the limits get our own
+    // text, anything else is shown as given.
+    const key = authErrKey(error),
+      msg = key ? t(key) : error.message;
+    $(errEl).textContent = msg;
+    return msg;
   } catch (e) {
     $(errEl).textContent = errText(e);
     return errText(e);

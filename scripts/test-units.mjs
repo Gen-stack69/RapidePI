@@ -2112,5 +2112,14 @@ await ok("a delivery scanned long ago and checked lately stays on the device", a
   eq(out.waiting.map((w) => w.id).join(), "w1", "checked lately kept, checked long ago dropped");
 });
 
+await ok("Supabase's email and sign-in limits get our own text; other errors pass through", async () => {
+  const { authErrKey } = await import("../src/lib/autherr.js");
+  eq(authErrKey({ code: "over_email_send_rate_limit", status: 429, message: "email rate limit exceeded" }), "auth.emailLimit", "email limit");
+  eq(authErrKey({ code: "over_request_rate_limit", status: 429 }), "auth.tooManyTries", "request limit");
+  eq(authErrKey({ status: 429, message: "slow down" }), "auth.tooManyTries", "any other 429");
+  eq(authErrKey({ code: "invalid_credentials", status: 400, message: "Invalid login credentials" }), null, "wrong password shown as given");
+  eq(authErrKey(null), null, "no error");
+});
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
 process.exit(fails ? 1 : 0);
