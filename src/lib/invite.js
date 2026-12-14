@@ -32,8 +32,10 @@ export function clearJoin() {
   } catch {}
 }
 
-/** The link to send: the cashier site for a cashier, the manager site for a manager. */
-export const inviteLink = (code, role) => (role == "cashier" ? CASHIER_URL : MANAGER_URL) + "#join=" + code;
+/** The link to send: the cashier site for a cashier, the manager site for a
+ * manager; a warehouse worker (a manager) gets the manager site in worker mode. */
+export const inviteLink = (code, role, worker = false) =>
+  (role == "cashier" ? CASHIER_URL : MANAGER_URL + (worker ? "?mode=work" : "")) + "#join=" + code;
 
 // Read when this module loads, before the app picks a screen from the address:
 // #join=ABCD-2345 → kept, and the address goes back to plain.

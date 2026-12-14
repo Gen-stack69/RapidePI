@@ -12,8 +12,6 @@ import { orderNo, linesOf, toCome, orderStatus } from "../lib/report.js";
 // [{ item_id, qty, cost }]. open: the order whose products are shown.
 export const ordUi = { type: "in", party: "", cur: "LAK", rate: "", lines: [], open: null };
 
-const COLS = ["th.date", "ord.no", "th.type", "th.party", "ord.products", "th.status"];
-
 export default function ord(s) {
   return newOrder(s) + orderList(s);
 }
@@ -68,28 +66,34 @@ function newOrder(s) {
   }<div class="row mt"><button class="b" data-act="createOrder">${t("ord.create")}</button></div></div>`;
 }
 
+// Each order is a card: who, how many products, number, type and date, its
+// status as a coloured label, and one button for the next step (Receive /
+// Send while it waits, else Details) that opens its products below.
+const TONE = { pending: "warn", done: "in", closed: "off" };
 function orderList(s) {
-  const l = COLS.map((k) => t(k)),
-    owner = isOwner();
-  const rows = s.orders
+  const owner = isOwner();
+  const cards = s.orders
     .map((o) => {
       const lines = linesOf(s, o),
-        open = ordUi.open == o.id;
-      return `<tr>${cell(l[0], dt(o.created_at))}${cell(l[1], E(orderNo(o)))}${cell(
-        l[2],
-        `<span class="tag ${o.type == "in" ? "in" : "out"}">${t(o.type == "in" ? "ord.inbound" : "ord.outbound")}</span>`,
-      )}${cell(l[3], E(o.party))}${cell(l[4], E(tn("ord.nProducts", lines.length)))}${cell(
-        l[5],
+        open = ordUi.open == o.id,
+        waiting = o.status == "pending",
+        part = waiting && lines.some((l) => +l.received > 0),
+        next = open ? t("ord.hide") : `${t(waiting ? (o.type == "in" ? "ord.receive" : "ord.ship") : "ord.details")} ▾`;
+      return `<article class="card ocard${open ? " open" : ""}"><div class="oh"><b>${E(o.party) || "—"}</b><span>${E(
+        tn("ord.nProducts", lines.length),
+      )}</span></div><p>${E(t("ord.no"))} ${E(orderNo(o))} <span class="tag ${o.type == "in" ? "in" : "out"}">${t(
+        o.type == "in" ? "ord.inbound" : "ord.outbound",
+      )}</span></p><p class="mut">${E(t("ord.made", { date: dt(o.created_at) }))}</p><div class="of"><span class="tag ${part ? "" : TONE[o.status] || ""}">${E(
+        orderStatus(s, o),
+      )}</span>${
         // Made on this device with no internet: sent when it is back.
-        E(orderStatus(s, o)) + (o.pending ? ` <span class="tag wait">${t("sync.tag")}</span>` : ""),
-      )}<td class="act"><button class="g" data-act="ordOpen" data-id="${E(
-        o.id,
-      )}">${t(open ? "ord.hide" : "ord.show")}</button></td></tr>${open ? `<tr class="sub"><td colspan="7">${detail(s, o, lines, owner)}</td></tr>` : ""}`;
+        o.pending ? ` <span class="tag wait">${t("sync.tag")}</span>` : ""
+      }<button class="${waiting && !open ? "b" : "g"}" data-act="ordOpen" data-id="${E(o.id)}" aria-expanded="${open}">${next}</button></div>${
+        open ? `<div class="od">${detail(s, o, lines, owner)}</div>` : ""
+      }</article>`;
     })
     .join("");
-  return `<div class="card ts"><table class="rt"><thead><tr>${COLS.map((k) => `<th>${t(k)}</th>`).join("")}<th></th></tr></thead><tbody>${
-    rows || `<tr><td colspan="7" class="mut">${t("ord.none")}</td></tr>`
-  }</tbody></table></div>`;
+  return cards ? `<div class="olist">${cards}</div>` : `<div class="card"><p class="mut">${t("ord.none")}</p></div>`;
 }
 
 /** One order's products: ordered, received so far, still to come; and its buttons. */

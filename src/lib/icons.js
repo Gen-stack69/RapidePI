@@ -20,6 +20,10 @@ const P = {
   down: '<path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/>',
   up: '<path d="M12 20V8"/><path d="m7 13 5-5 5 5"/><path d="M5 4h14"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  // worker mode: the jobs list, putting away onto a shelf, counting
+  jobs: '<path d="M9 4h6v3H9z"/><path d="M9 5.5H6v15h12v-15h-3"/><path d="m9 13 2 2 4-4"/>',
+  shelf: '<path d="M4 3v18M20 3v18M4 9h16M4 15h16"/><path d="M8 5.5h4v3.5H8zM12 11.5h4V15h-4z"/>',
+  tally: '<path d="M5 5v14M9 5v14M13 5v14M17 5v14"/><path d="M3 15 20 8"/>',
 };
 
 /** One icon as inline SVG; an unknown name gives nothing. */

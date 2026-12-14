@@ -949,6 +949,108 @@ details.menu > div > button.bad {
 .ic.t-val {
   color: var(--accent);
 }
+/* Work waiting, as shortcuts with a count; a zero is dimmed. */
+.todos {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.todo {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  color: var(--soft);
+  text-decoration: none;
+  font-size: 13.5px;
+  transition: border-color 0.15s;
+}
+.todo:hover {
+  border-color: var(--focus);
+}
+.todo .ic {
+  grid-row: span 2;
+}
+.todo b {
+  font-size: 22px;
+  font-weight: 750;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.todo.zero b,
+.todo.zero span {
+  color: var(--faint);
+}
+.todo.zero .ic {
+  background: var(--btn-bg);
+  color: var(--faint);
+}
+/* Orders: one card each, side by side on a PC; an open one takes the whole row. */
+.olist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+}
+.ocard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+}
+.ocard.open {
+  grid-column: 1 / -1;
+}
+/* the bottom line sits at the foot of the card, in line with its neighbours */
+.ocard > .mut {
+  margin-bottom: 8px;
+}
+.ocard .oh {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+.ocard .oh b {
+  font-size: 15.5px;
+  overflow-wrap: anywhere;
+}
+.ocard .oh span {
+  flex: none;
+  color: var(--muted);
+}
+.ocard .of {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.ocard .of button {
+  margin-left: auto;
+}
+.ocard .od {
+  margin-top: 10px;
+}
+.tag.off {
+  background: var(--btn-bg);
+  color: var(--muted);
+}
+@media (max-width: 700px) {
+  .todos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .todo {
+    padding: 12px;
+    font-size: 12.5px;
+  }
+  .olist {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
 svg.line {
   display: block;
   width: 100%;
@@ -2029,6 +2131,251 @@ table.cart td.nm {
   src: url("./assets/fonts/pdf-bold.ttf") format("truetype");
   font-weight: 700;
 }
+/* ---------- worker mode (#work): big targets, one step per screen ---------- */
+.work {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 16px;
+}
+/* read out by screen readers, not shown */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* the camera box takes no room until the camera is on */
+.work #rd:empty {
+  display: none;
+}
+.work #wk {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.work button,
+.work input,
+.work select {
+  min-height: 56px;
+  font-size: 17px;
+}
+.wjobs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.wjob {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  padding: 18px;
+}
+.wjob .ic {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+.wjob b {
+  font-size: 19px;
+}
+.wjob em {
+  font-style: normal;
+  font-size: 28px;
+  font-weight: 750;
+  color: var(--faint);
+}
+.wjob.on em {
+  color: var(--accent);
+}
+.wjob small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 14px;
+}
+.wjob:hover {
+  border-color: var(--focus);
+}
+.wbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.wbar h2 {
+  font-size: 22px;
+}
+.wask {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 14px;
+  border: 2px dashed var(--focus);
+  background: var(--sel);
+  color: var(--accent);
+}
+.wask b {
+  display: block;
+  font-size: 21px;
+  color: var(--text);
+}
+.wask small {
+  color: var(--muted);
+  font-size: 15px;
+}
+.wmsg {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--in);
+  background: var(--in-bg);
+  color: var(--in);
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+}
+.wmsg.bad {
+  border: 2px solid var(--bad);
+  background: var(--bad-bg);
+  color: var(--bad-text);
+  font-size: 19px;
+}
+.wlist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--card-line);
+  background: var(--card-bg);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+button.wrow {
+  cursor: pointer;
+}
+button.wrow:hover {
+  border-color: var(--focus);
+}
+.wrow > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wrow small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+.wrow em {
+  flex: none;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--accent);
+}
+.wcur {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 17px;
+}
+.wplace {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 22px;
+  color: var(--accent);
+}
+.wbig {
+  font-size: 26px;
+  font-weight: 750;
+}
+.wamt {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wamt > label {
+  font-weight: 650;
+}
+.wq {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wq button {
+  flex: none;
+  width: 64px;
+  font-size: 26px;
+  font-weight: 700;
+}
+.wq input {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 750;
+}
+.wcnt .wq b {
+  min-width: 48px;
+  text-align: center;
+  font-size: 22px;
+}
+.wcnt .wq button {
+  width: 56px;
+}
+.wgo {
+  width: 100%;
+  min-height: 64px;
+  font-size: 20px;
+  font-weight: 750;
+}
+.wscan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.wscan input {
+  flex: 1 1 220px;
+}
+@media (max-width: 900px) {
+  .wjobs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .wjobs {
+    gap: 10px;
+  }
+  .wjob {
+    padding: 14px;
+  }
+  .wjob .ic {
+    width: 40px;
+    height: 40px;
+  }
+  .wjob b {
+    font-size: 17px;
+  }
+}
+
 @media print {
   body.printing > :not(#print) {
     display: none !important;
@@ -2486,19 +2833,6 @@ button.bt.on .chev {
   }
   .rt tr.tmore > td:before {
     content: none;
-  }
-}
-/* An order opened in the list (029): its products under it, set in from the left. */
-.rt tr.sub > td {
-  padding: 4px 8px 12px 20px;
-  border-left: 2px solid var(--edge);
-  white-space: normal;
-}
-@media (max-width: 700px) {
-  .rt tr.sub > td {
-    display: block;
-    text-align: left;
-    padding: 4px 0 8px 10px;
   }
 }
 .bdw {
