@@ -1,6 +1,6 @@
 import { E, fmt, num } from "../lib/util.js";
 import { t, tn, lang, LANGS, fDate, fDateTime } from "../i18n/index.js";
-import { isOwner, configured, myTill, canWrite, cashierUi, CASHIER_URL } from "../data/store.js";
+import { isOwner, configured, myTill, canWrite, cashierUi, workerUi, CASHIER_URL } from "../data/store.js";
 
 // owner, staff (shown as Manager) or cashier (021).
 const roleName = (r) => t(r == "owner" ? "role.owner" : r == "cashier" ? "role.cashier" : "role.staff");
@@ -164,7 +164,7 @@ function staff(s) {
     seats = s.shop.max_staff != null ? `<p class="mut">${t("lim.staff", { n: used, max: s.shop.max_staff })}</p>` : "";
   return `<div class="card"><h3>${t("sys.staff")}</h3><p class="mut">${t("sys.staffNote")}</p>${seats}<p class="mut">${t("sys.cashierSite", { url: `<a href="${CASHIER_URL}" target="_blank" rel="noopener">${CASHIER_URL.slice("https://".length, -1)}</a>` })}</p>${people}${
     codes ? `<p class="mut mt">${t("sys.codesOpen")}</p>${codes}` : ""
-  }<div class="row mt"><button class="g" data-act="addStaff" data-role="staff">${t("sys.addManager")}</button><button class="g" data-act="addStaff" data-role="cashier">${t(
+  }<div class="row mt"><button class="g" data-act="addStaff" data-role="staff">${t("sys.addManager")}</button><button class="g" data-act="addStaff" data-role="worker">${t("sys.addWorker")}</button><button class="g" data-act="addStaff" data-role="cashier">${t(
     "sys.addCashier",
   )}</button></div></div>`;
 }
@@ -187,7 +187,7 @@ export default function sys(s) {
   }${otherShops(s)}</div>${
     // Cashier mode: the shop, this device's till and the language; nothing else.
     // Everyone else finds the language and the shop's switches on Settings.
-    cashierUi() ? `${tills(s)}${langCard()}` : `${billing(s)}<div class="card"><p class="mut">${t("set.movedHere")} <a href="#settings">${t("nav.settings")} →</a></p></div>${places(s)}${staff(s)}${tills(s)}
+    cashierUi() ? `${tills(s)}${langCard()}` : workerUi() ? `${workCard()}${langCard()}` : `${billing(s)}<div class="card"><p class="mut">${t("set.movedHere")} <a href="#settings">${t("nav.settings")} →</a></p></div>${places(s)}${staff(s)}${workCard()}${tills(s)}
 <div class="card"><h3>${t("sys.backup")}</h3><div class="row mt"><button class="g" data-act="zip">${t(
     "sys.zip",
   )}</button><label class="g">${t(
@@ -197,6 +197,12 @@ export default function sys(s) {
   }</div><p class="mut mt">${t("sys.csvNote")}</p></div>`
   }`;
 }
+
+// Worker mode (state.js): this device shows only the warehouse jobs, or goes back to the full app.
+const workCard = () =>
+  `<div class="card"><h3>${t("wk.modeTitle")}</h3><p class="mut">${t(workerUi() ? "wk.modeOn" : "wk.modeOff")}</p><div class="row mt"><button class="${workerUi() ? "g" : "b"}" data-act="workMode" data-on="${workerUi() ? "" : "1"}">${t(
+    workerUi() ? "wk.leave" : "wk.enter",
+  )}</button></div></div>`;
 
 const langCard = () =>
   `<div class="card"><h3>${t("sys.lang")}</h3><div class="row mt"><select data-input="lang">${LANGS.map(

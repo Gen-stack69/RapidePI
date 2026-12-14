@@ -19,7 +19,7 @@ import { toCome } from "./lib/report.js";
 import { toCsv } from "./lib/csv.js";
 import { setPaper } from "./lib/receipt.js";
 import * as store from "./data/store.js";
-import { state, canWrite, isOwner, isCashier, cashierUi, CASHIER_SITE, CASHIER_URL } from "./data/store.js";
+import { state, canWrite, isOwner, isCashier, cashierUi, CASHIER_SITE, CASHIER_URL, workerUi, setWorkMode } from "./data/store.js";
 import { PRICE_KEYS, waitingBoxes, packRow, importPlan } from "./data/fields.js";
 import { avgCost, unplaced, BLOCK_REASONS } from "./data/apply.js";
 import { err } from "./i18n/index.js";
@@ -45,6 +45,8 @@ import sys from "./views/sys.js";
 import settings from "./views/settings.js";
 import pos, * as till from "./views/pos.js";
 import exp from "./views/exp.js";
+import work, { body as workBody } from "./views/work.js";
+import * as worker from "./worker.js";
 import admin, { load as loadAdmin, toggleHistory } from "./views/admin.js";
 import { planName } from "./views/sys.js";
 import { tillQr, qrSvg } from "./lib/payqr.js";
@@ -82,9 +84,10 @@ function reloadForUpdate() {
 }
 addEventListener("vite:preloadError", (ev) => reloadForUpdate() && ev.preventDefault());
 
-const VIEWS = { dash, pos, inv, exp, ord, scan, rep, auto, settings, sys, admin };
+const VIEWS = { dash, pos, inv, exp, ord, scan, rep, auto, settings, sys, admin, work };
 // [view key, icon]; the label and subtitle come from nav.<key> / nav.<key>.sub
 const N = [
+  ["work", "jobs"], // worker mode only
   ["dash", "home"],
   ["pos", "cart"],
   ["inv", "box"],
@@ -99,7 +102,7 @@ const N = [
 ];
 // The menu's groups, each under its heading (the first has none).
 const NAV_GROUPS = [
-  ["", ["dash", "pos"]],
+  ["", ["work", "dash", "pos"]],
   ["nav.grp.stock", ["inv", "scan", "exp", "ord"]],
   ["nav.grp.insights", ["rep", "auto"]],
   ["nav.grp.shop", ["settings", "sys", "admin"]],
@@ -121,8 +124,16 @@ const CASHIER_ACTS = new Set([
 ]);
 const CASHIER_INPUTS = new Set(["search", "pos", "lang", "invFilter", "invSort", "scanMode", "manualScan", "scanUnit", "scanExpiry", "scanBatch", "scanParty"]);
 const allowed = (set, k) => !cashierUi() || set.has(k);
-// The settings screen is the cashier's "Account".
-const navKey = (k) => (k == "sys" && cashierUi() ? "acct" : k);
+// ---------- worker mode ----------
+// A device switched to the warehouse jobs (state.js workerUi): the jobs, products
+// and the scanner to look things up, and Account. A worker signs in as a manager,
+// so every button on these screens is one a manager may use anyway.
+const WORK_VIEWS = ["work", "inv", "scan", "sys"];
+// The screens this device may show: all, or the cashier's or the worker's.
+const VIEWS_OK = () => (cashierUi() ? CASHIER_VIEWS : workerUi() ? WORK_VIEWS : null);
+const home = () => (cashierUi() ? "pos" : workerUi() ? "work" : "dash");
+// The settings screen is the cashier's and the worker's "Account".
+const navKey = (k) => (k == "sys" && (cashierUi() || workerUi()) ? "acct" : k);
 let view = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "dash";
 
 // ---------- expiry notification ----------
@@ -182,7 +193,8 @@ function render(force) {
   if (!state.shop) return;
   // A cashier on the manager site is sent to the cashier site.
   if (isCashier() && !CASHIER_SITE) return showCashierSite(CASHIER_URL);
-  if (cashierUi() && !CASHIER_VIEWS.includes(view)) view = "pos";
+  if (VIEWS_OK() && !VIEWS_OK().includes(view)) view = home();
+  if (view == "work" && !workerUi()) view = "dash";
   setSoonDays(state.settings.expiry_days);
   expiryNote();
   $("#auth").hidden = true;
@@ -195,10 +207,11 @@ function render(force) {
     days = Math.ceil((new Date(state.shop.plan_until) - Date.now()) / 864e5);
 
   // The whole-shop export is not for cashier mode.
-  $("#hdrzip").hidden = cashierUi();
-  for (const e of document.querySelectorAll(".shopn")) e.textContent = state.shop.name + (cashierUi() ? " · " + t("cs.badge") : "");
+  $("#hdrzip").hidden = cashierUi() || workerUi();
+  for (const e of document.querySelectorAll(".shopn"))
+    e.textContent = state.shop.name + (cashierUi() ? " · " + t("cs.badge") : workerUi() ? " · " + t("wk.badge") : "");
   $("#hdtitle").textContent = t(view == "exp" ? "nav.expMenu" : "nav." + navKey(view));
-  const shown = (k) => (k != "admin" || state.billing?.admin) && (!cashierUi() || CASHIER_VIEWS.includes(k));
+  const shown = (k) => (k != "admin" || state.billing?.admin) && (k != "work" || workerUi()) && (!VIEWS_OK() || VIEWS_OK().includes(k));
   $("#nav").innerHTML = `${NAV_GROUPS.map(([g, keys]) => {
     const links = N.filter(([k]) => keys.includes(k) && shown(k))
       .map(
@@ -220,18 +233,20 @@ function render(force) {
   }).join("")}${
     // On a phone the header keeps only the shop, language and theme (#15): the
     // whole-shop export moves here, into the "More" list.
-    cashierUi() ? "" : `<button type="button" class="btn navzip" data-act="zip">${t("hdr.zip")}</button>`
+    VIEWS_OK() ? "" : `<button type="button" class="btn navzip" data-act="zip">${t("hdr.zip")}</button>`
   }`;
   // Phone: a bar along the bottom with the everyday screens, the scanner in
   // the middle as a round button; "More" opens the full list.
   const tabs = cashierUi()
     ? [["pos", "cart", "nav.tab.sell"], ["inv", "box", "nav.tab.products"], ["scan", "scan", "nav.tab.scan"], ["sys", "user", "nav.acct"]]
-    : [["dash", "home", "nav.tab.home"], ["pos", "cart", "nav.tab.sell"], ["scan", "scan", "nav.tab.scan"], ["inv", "box", "nav.tab.products"]];
+    : workerUi()
+      ? [["work", "jobs", "nav.tab.jobs"], ["inv", "box", "nav.tab.products"], ["scan", "scan", "nav.tab.scan"], ["sys", "user", "nav.acct"]]
+      : [["dash", "home", "nav.tab.home"], ["pos", "cart", "nav.tab.sell"], ["scan", "scan", "nav.tab.scan"], ["inv", "box", "nav.tab.products"]];
   $("#tabs").innerHTML =
     tabs
       .map(([k, i, l]) => `<a class="${k == view ? "on" : ""}${k == "scan" ? " tscan" : ""}" href="#${k}"><i>${ic(i, k == "scan" ? 24 : 22)}</i>${t(l)}</a>`)
       .join("") +
-    (cashierUi()
+    (VIEWS_OK()
       ? ""
       : `<button type="button" class="${tabs.some(([k]) => k == view) ? "" : "on"}" data-act="more"><i>${ic("more", 22)}</i>${t("nav.tab.more")}</button>`);
   // The plan at the foot of the menu: days left as a bar (of a 30-day month), and Renew.
@@ -270,9 +285,24 @@ function render(force) {
   if (same && focused && $("#main").contains(focused) && focused.matches("input,select")) {
     if (view == "inv" && $("#tb")) $("#tb").innerHTML = invRows(state);
     if (view == "exp" && $("#expl")) $("#expl").innerHTML = expLists(state);
+    // Worker mode with the code box in use: the jobs still update, the box keeps its text and focus.
+    if (view == "work" && focused.id == "wman" && $("#wk")) {
+      const typed = focused.value;
+      $("#wk").innerHTML = workBody(state);
+      const box = $("#wman");
+      box.value = typed;
+      box.focus();
+    }
+    return setBanners(bans);
+  }
+  // Worker mode: only the part under the camera box redraws, so the camera stays on.
+  if (same && view == "work" && $("#wk") && !$("#dlg").open) {
+    $("#wk").innerHTML = workBody(state);
     return setBanners(bans);
   }
   if ($("#dlg").open && !force) return;
+  // Worker mode redrawn whole (a language switch): its camera box is replaced.
+  if (view == "work" && scanner.active()) scanner.cam(false);
   drawn = view;
 
   // Only Inventory gets the title card with "Add product" and "Quick scan":
@@ -302,7 +332,7 @@ function banners(expired, lo) {
       ),
     // Only on the screens built from orders/movements; products are never capped.
     state.truncated && ["dash", "ord", "rep"].includes(view) && card(t("msg.truncated")),
-    expired && !["exp", "pos"].includes(view) && card(`${t("msg.expired", { n: expired })} <a href="#exp">${t("msg.openExp")}</a>`),
+    expired && !["exp", "pos"].includes(view) && card(`${t("msg.expired", { n: expired })}${workerUi() ? "" : ` <a href="#exp">${t("msg.openExp")}</a>`}`),
     state.settings.low_alert && lo && !["auto", "pos"].includes(view) && card(tn("msg.low", lo)),
   ]
     .filter(Boolean)
@@ -336,7 +366,8 @@ function limitNotes() {
 
 async function go(v, camOn) {
   await scanner.cam(false);
-  if (cashierUi() && !CASHIER_VIEWS.includes(v)) v = "pos";
+  if (VIEWS_OK() && !VIEWS_OK().includes(v)) v = home();
+  if (v == "work" && !workerUi()) v = "dash";
   view = v;
   if (location.hash.slice(1) != v) history.replaceState(null, "", "#" + v);
   render();
@@ -1595,27 +1626,10 @@ const A = {
     count.save(scanner.countKey(), []);
     drawCount(false);
   },
-  // Each difference becomes one stock change, reason "Count correction",
-  // through the offline queue like any other. A line is taken off the list
-  // as soon as its change is made, so a failure halfway keeps only the rest.
-  // One shelf (033): extra found comes from Not placed first (a move), the
-  // rest is new stock into the shelf; less found is a loss from the shelf.
+  // The count on show becomes stock changes (scanner.applyCount).
   async countApply() {
     if (!needWrite()) return;
-    const shop = scanner.countKey(),
-      place = scanner.countPlace()?.id || null,
-      rows = count.diffs(count.load(shop), state.items, scanner.countSys());
-    let done = 0;
-    for (const r of rows) {
-      if (r.diff) {
-        const fix = place ? count.shelfFix(r.diff, unplaced(state.places, state.items.find((i) => i.id == r.item.id) || r.item)) : { move: 0, adjust: r.diff };
-        if (fix.move) await store.moveStock(r.item.id, null, place, fix.move);
-        if (fix.adjust) await store.adjust(r.item.id, fix.adjust, "count", null, { code: "count" }, null, "", place);
-        done++;
-      }
-      count.save(shop, count.remove(count.load(shop), r.item.id));
-    }
-    count.save(shop, []);
+    const done = await scanner.applyCount();
     toast(done ? tn("cnt.done", done) : t("cnt.same"));
     drawCount(false);
   },
@@ -1803,7 +1817,14 @@ const A = {
   // el.dataset.role: staff (a manager) or cashier.
   async addStaff(el) {
     const role = el.dataset.role == "cashier" ? "cashier" : "staff";
-    showInvite(await store.createInvite(role), role);
+    // A warehouse worker is a manager whose link opens worker mode.
+    showInvite(await store.createInvite(role), role, el.dataset.role == "worker");
+  },
+  // This device: the warehouse jobs only, or back to the full app.
+  workMode(el) {
+    setWorkMode(el.dataset.on == "1");
+    worker.reset();
+    go(home());
   },
   shareInvite: (el) => showInvite(el.dataset.code, el.dataset.role),
   async copyInvite(el) {
@@ -2044,6 +2065,10 @@ const INPUT = {
   },
 };
 
+Object.assign(A, worker.acts);
+// Worker mode redraws only its own screen.
+worker.setRedraw(() => (view == "work" && $("#wk") ? ($("#wk").innerHTML = workBody(state)) : render()));
+
 // One delegated handler for every button; errors become a toast.
 const run = async (fn, el) => {
   if (el.tagName == "BUTTON") el.disabled = true;
@@ -2063,12 +2088,14 @@ document.addEventListener("click", (ev) => {
 });
 document.addEventListener("input", (ev) => {
   const k = ev.target.dataset?.input;
+  if (k?.startsWith("work") && k != "workPlace") return worker.input(ev.target);
   if (!allowed(CASHIER_INPUTS, k)) return;
   if (k == "scanExpiry") slashDate(ev.target, ev);
   if (["search", "expSearch", "conv", "pos", "scanExpiry", "scanBatch", "scanParty", "ordParty", "ordRate", "ordLine"].includes(k)) INPUT[k](ev.target);
 });
 document.addEventListener("change", (ev) => {
   const k = ev.target.dataset?.input;
+  if (k == "workPlace") return worker.input(ev.target);
   if (k && !allowed(CASHIER_INPUTS, k)) return;
   if (
     ["setting", "importFile", "lang", "invFilter", "invSort", "expView", "scanMode", "scanUnit", "scanCur", "scanPlace", "countSet", "dashCur", "ordType", "ordCur", "repRange"].includes(k) ||
@@ -2077,8 +2104,17 @@ document.addEventListener("change", (ev) => {
     run(INPUT[k], ev.target);
 });
 document.addEventListener("keydown", (ev) => {
+  // Worker mode: a handheld scanner's code goes to the job, wherever the focus is.
+  if (view == "work" && workerUi() && !$("#dlg").open && worker.wedge(ev)) return;
   if (ev.key != "Enter") return;
   const el = ev.target;
+  // Worker mode's box for a code that won't scan; it keeps the focus for the next one.
+  if (el.id == "wman") {
+    ev.preventDefault();
+    if (el.value.trim()) worker.scan(el.value);
+    $("#wman")?.focus();
+    return;
+  }
   if (el.dataset?.input == "manualScan") {
     scanner.onScan(el.value);
     el.value = "";
@@ -2113,12 +2149,12 @@ function storedSession() {
 }
 
 // An invite code with its link, to send: copy it, or share on WhatsApp.
-function showInvite(code, role) {
-  const link = inviteLink(code, role),
-    who = t(role == "cashier" ? "role.cashier" : "role.staff"),
+function showInvite(code, role, worker = false) {
+  const link = inviteLink(code, role, worker),
+    who = t(role == "cashier" ? "role.cashier" : worker ? "role.worker" : "role.staff"),
     msg = t("invite.msg", { shop: state.shop.name, role: who, url: link }),
     dlg = $("#dlg");
-  dlg.innerHTML = `<div class="qrdlg"><h3>${t(role == "cashier" ? "sys.addCashier" : "sys.addManager")}</h3><p class="mut">${t("invite.note", {
+  dlg.innerHTML = `<div class="qrdlg"><h3>${t(role == "cashier" ? "sys.addCashier" : worker ? "sys.addWorker" : "sys.addManager")}</h3><p class="mut">${t("invite.note", {
     shop: E(state.shop.name),
     role: E(who),
   })}</p><p class="mt"><b class="code big">${E(code.slice(0, 4) + "-" + code.slice(4))}</b></p><input class="mt" readonly value="${E(link)}" onfocus="this.select()"><div class="row mt"><button class="b" data-act="copyInvite" data-link="${E(link)}">${t(
@@ -2137,6 +2173,8 @@ async function openOther(m) {
   till.reset();
   // So is an order being made.
   Object.assign(ordUi, { party: "", lines: [], open: null });
+  // And a warehouse job (worker mode).
+  worker.reset();
   // A count in progress stays saved with its own shop; only its review closes.
   Object.assign(scanner.scanUi, { party: "", review: false });
   try {
@@ -2230,6 +2268,7 @@ if (!store.configured) {
         Object.assign(state, { user: null, shop: null, items: [], orders: [], orderLines: [], movements: [] });
         Object.assign(ordUi, { party: "", lines: [], open: null });
         Object.assign(scanner.scanUi, { party: "", review: false });
+        worker.reset();
         await scanner.cam(false);
         return showAuth();
       }

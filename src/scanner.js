@@ -6,7 +6,7 @@ import * as camera from "./lib/camera.js";
 import { lookupCode, parseTyped, status } from "./lib/expiry.js";
 import * as count from "./lib/count.js";
 import { pinField, pinCheck } from "./pinask.js";
-import { heldIn } from "./data/apply.js";
+import { heldIn, unplaced } from "./data/apply.js";
 
 let expFor = null; // the product the date in the scanner's expiry box was entered for
 
@@ -68,7 +68,8 @@ export async function cam(on, handler = onScan, opts = {}) {
   const host = $("#rd");
   if (!host) return;
   try {
-    await camera.start(host, handler, opts);
+    // The Scanner screen beeps in onScan, for the camera and a USB scanner alike.
+    await camera.start(host, handler, handler == onScan ? { ...opts, quiet: true } : opts);
   } catch {
     host.innerHTML = "";
     toast(t("scan.blocked"), true);
@@ -148,7 +149,7 @@ const dialogClosed = () =>
 export function onScan(c, format) {
   c = String(c).trim();
   if (!c) return queue;
-  navigator.vibrate?.(90);
+  camera.feedback();
   // Say so when a code has to wait behind another one or behind an open
   // dialog, so nobody scans it a second time.
   if (pending || $("#dlg").open) log(`<span class="mut">${t("scan.waiting", { code: `<b>${E(c)}</b>` })}</span>`);
@@ -186,15 +187,42 @@ export const placeByCode = (code) => {
 };
 /** The Place box shows once a shop has a place besides its first site. */
 export const usesPlaces = () => state.locations.filter((l) => !l.retired_at).length > 1;
+// The count functions take the place being counted: the Scanner screen's
+// (scanUi.place) unless worker mode passes its own.
 /** The place being counted (033), or null for the whole shop. */
-export const countPlace = () => (usesPlaces() && state.locations.find((l) => l.id == scanUi.place && !l.retired_at)) || null;
+export const countPlace = (at = scanUi.place) => (usesPlaces() && state.locations.find((l) => l.id == at && !l.retired_at)) || null;
 /** The count list's key: the shop's, or one place's (lib/count.js). */
-export const countKey = () => state.shop.id + (countPlace() ? ":" + countPlace().id : "");
+export const countKey = (at = scanUi.place) => state.shop.id + (countPlace(at) ? ":" + countPlace(at).id : "");
 /** What the app has of a product where it is being counted. */
-export const countSys = () => {
-  const p = countPlace();
+export const countSys = (at = scanUi.place) => {
+  const p = countPlace(at);
   return p ? (it) => heldIn(state.places, it, p.id) : undefined;
 };
+/**
+ * Apply the count on show (the whole shop, or one place): each difference
+ * becomes one stock change, reason "Count correction", through the offline
+ * queue like any other. A line is taken off the list as soon as its change is
+ * made, so a failure halfway keeps only the rest. One shelf (033): extra found
+ * comes from Not placed first (a move), the rest is new stock into the shelf;
+ * less found is a loss from the shelf. Returns how many products changed.
+ */
+export async function applyCount(at = scanUi.place) {
+  const shop = countKey(at),
+    place = countPlace(at)?.id || null,
+    rows = count.diffs(count.load(shop), state.items, countSys(at));
+  let done = 0;
+  for (const r of rows) {
+    if (r.diff) {
+      const fix = place ? count.shelfFix(r.diff, unplaced(state.places, state.items.find((i) => i.id == r.item.id) || r.item)) : { move: 0, adjust: r.diff };
+      if (fix.move) await store.moveStock(r.item.id, null, place, fix.move);
+      if (fix.adjust) await store.adjust(r.item.id, fix.adjust, "count", null, { code: "count" }, null, "", place);
+      done++;
+    }
+    count.save(shop, count.remove(count.load(shop), r.item.id));
+  }
+  count.save(shop, []);
+  return done;
+}
 /** The active places as select options: [[id, "A-01 · Front shelf"]], by code. */
 export const placeOptions = () =>
   state.locations

@@ -49,6 +49,32 @@ export const CASHIER_SITE =
   import.meta.env?.VITE_APP_MODE == "cashier" ||
   (typeof location != "undefined" && location.hostname.startsWith("cashier."));
 export const cashierUi = () => CASHIER_SITE || isCashier();
+
+// Worker mode: a device switched to the warehouse jobs (Receive, Put away,
+// Pick, Count), remembered on this device. A worker signs in as a manager, so
+// the database allows the same as in the full app; this only keeps the
+// screens to the jobs. Turned on from Shop & backup, or by a link with
+// ?mode=work (a worker's invite). Never for a cashier.
+let WORK = false;
+try {
+  WORK = localStorage.getItem("rapide.work") == "1";
+} catch {}
+export const workerUi = () => WORK && !cashierUi();
+export function setWorkMode(on) {
+  WORK = !!on;
+  try {
+    if (on) localStorage.setItem("rapide.work", "1");
+    else localStorage.removeItem("rapide.work");
+  } catch {
+    // Private window: worker mode lasts until the tab is closed.
+  }
+}
+if (typeof location != "undefined" && new URLSearchParams(location.search).get("mode") == "work") {
+  setWorkMode(true);
+  const u = new URL(location.href);
+  u.searchParams.delete("mode");
+  history.replaceState(null, "", u.pathname + u.search + u.hash);
+}
 /** Where cashiers sign in. */
 export const CASHIER_URL = "https://cashier.rapidewms.workers.dev/";
 /** Where owners and managers sign in. */

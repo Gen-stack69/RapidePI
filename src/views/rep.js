@@ -56,7 +56,7 @@ export default function rep(s) {
           )
           .join("")}</div>`,
     )
-    .join("")}<p class="mut mt">${t("rep.note")}</p></div>
+    .join("")}</div>
 <div class="card"><h3>${t(
     "rep.conv",
   )}</h3><div class="row mt"><input id="c_a" type="number" value="1" data-input="conv"><select id="c_f" data-input="conv">${opts(

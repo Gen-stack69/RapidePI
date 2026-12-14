@@ -113,7 +113,7 @@ export const active = () => !!cur;
  * nothing is read while two different codes are in it, so a barcode in the
  * background can never be rung up by mistake.
  */
-export async function start(host, onCode, { single = false } = {}) {
+export async function start(host, onCode, { single = false, quiet = false } = {}) {
   await stop();
   host.innerHTML = `<div class="cam${single ? " cam--single" : ""}"><video playsinline muted></video><canvas></canvas>${
     single ? `<div class="camhint" aria-live="polite"></div>` : ""
@@ -182,7 +182,8 @@ export async function start(host, onCode, { single = false } = {}) {
         seen.set(b.rawValue, now);
         boxes.push({ ...b, at: now });
         if (last == null || now - last > GONE) {
-          beep();
+          // quiet: the caller beeps itself, right or wrong (worker mode)
+          if (!quiet) feedback();
           onCode(b.rawValue, b.format);
         }
       }
@@ -279,19 +280,29 @@ function draw(canvas, video, found, single = false) {
   }
 }
 
-// A short till beep, so the cashier knows without looking at the screen.
+// A beep, so the person knows without looking at the screen: a short high one
+// when a scan is right ("ok"), two long low ones and a long buzz when it is
+// wrong ("bad": the wrong product or shelf in worker mode).
 let audio = null;
-function beep() {
-  navigator.vibrate?.(60);
+export function feedback(kind = "ok") {
+  const bad = kind == "bad";
+  navigator.vibrate?.(bad ? [220, 90, 220] : 60);
   try {
     audio ||= new AudioContext();
-    const o = audio.createOscillator(),
-      v = audio.createGain();
-    o.frequency.value = 1760;
-    v.gain.setValueAtTime(0.12, audio.currentTime);
-    v.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.09);
-    o.connect(v).connect(audio.destination);
-    o.start();
-    o.stop(audio.currentTime + 0.1);
+    const tone = (hz, at, len) => {
+      const o = audio.createOscillator(),
+        v = audio.createGain(),
+        t0 = audio.currentTime + at;
+      o.frequency.value = hz;
+      v.gain.setValueAtTime(bad ? 0.2 : 0.12, t0);
+      v.gain.exponentialRampToValueAtTime(0.001, t0 + len);
+      o.connect(v).connect(audio.destination);
+      o.start(t0);
+      o.stop(t0 + len + 0.01);
+    };
+    if (bad) {
+      tone(330, 0, 0.18);
+      tone(220, 0.24, 0.24);
+    } else tone(1760, 0, 0.09);
   } catch {}
 }

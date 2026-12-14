@@ -285,18 +285,20 @@ function writeOffs(s) {
   )}<td></td></tr></tbody></table></div>`;
 }
 
-// Blocked batches (034): still in stock, never sold, so nobody forgets them.
-// Deliveries waiting to be checked (036).
-function checkLine(s) {
-  const W = (s.waiting || []).filter((w) => w.status == "waiting");
-  return W.length ? `<div class="card"><a href="#exp" class="warn" data-act="openWaiting"><b>${tn("dlv.dash", W.length)}</b></a></div>` : "";
-}
-
-function blockedLine(s) {
-  const B = [...s.lots, ...(s.ulots || [])].filter((l) => l.blocked_at);
-  return B.length
-    ? `<div class="card"><a href="#exp" class="bad"><b>${tn("blk.dash", B.length, { u: num(B.reduce((a, l) => a + +l.qty, 0)) })}</b></a></div>`
-    : "";
+// Work waiting for someone, as big shortcuts with a count: orders to
+// receive and to send, deliveries to check (036) and blocked batches (034,
+// still in stock, never sold). A zero is shown dimmed, so the row never moves.
+function todo(s) {
+  const pending = (type) => s.orders.filter((o) => o.type == type && o.status == "pending").length,
+    B = [...s.lots, ...(s.ulots || [])].filter((l) => l.blocked_at),
+    go = (n, tone, icon, label, attr) =>
+      `<a class="card todo${n ? "" : " zero"}" ${attr}><i class="ic ${n ? tone : ""}">${ic(icon)}</i><b>${num(n)}</b><span>${t(label)}</span></a>`;
+  return `<div class="todos">${[
+    go(pending("in"), "t-val", "down", "dash.todo.in", 'href="#ord"'),
+    go(pending("out"), "t-val", "up", "dash.todo.out", 'href="#ord"'),
+    go((s.waiting || []).filter((w) => w.status == "waiting").length, "t-warn", "truck", "dash.todo.check", 'href="#exp" data-act="openWaiting"'),
+    go(B.length, "t-bad", "shield", "dash.todo.blocked", 'href="#exp"'),
+  ].join("")}</div>`;
 }
 
 export default function dash(s) {
@@ -328,7 +330,7 @@ export default function dash(s) {
     ),
     tile("inv", "t-val", "box", t("dash.value"), fmtIn(val, ui.cur), t("dash.value.more", { retail: fmtIn(retail, ui.cur), n: num(units) })),
   ].join("")}</div>
-${checkLine(s)}${blockedLine(s)}
+${todo(s)}
 ${checks(s)}
 ${waiting(s)}
 <div class="charts">${salesChart(s)}${flowChart(s)}</div>

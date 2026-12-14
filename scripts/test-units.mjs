@@ -2175,5 +2175,105 @@ await ok("Supabase's email and sign-in limits get our own text; other errors pas
   eq(authErrKey(null), null, "no error");
 });
 
+console.log("\nWorker mode (lib/work.js)");
+{
+  const W = await import("../src/lib/work.js");
+  const shop = () => ({
+    items: [
+      { id: "a", name: "Beer", sku: "B1", qty: 50 },
+      { id: "b", name: "Chips", sku: "C1", qty: 12 },
+      { id: "c", name: "Soap", sku: "S1", qty: 0 },
+    ],
+    locations: [
+      { id: "L10", code: "A-10" },
+      { id: "L2", code: "A-2" },
+      { id: "LB", code: "B-1" },
+      { id: "LX", code: "Z-9", retired_at: "2026-01-01" },
+    ],
+    places: [
+      { item_id: "a", location_id: "L10", qty: 10 },
+      { item_id: "a", location_id: "L2", qty: 15 },
+      { item_id: "b", location_id: "LB", qty: 12 },
+      { item_id: "a", location_id: "LX", qty: 5 },
+    ],
+    orders: [
+      { id: "o1", type: "out", status: "pending", created_at: "2026-12-02" },
+      { id: "o0", type: "out", status: "pending", created_at: "2026-12-01" },
+      { id: "i1", type: "in", status: "pending", created_at: "2026-12-03" },
+      { id: "i2", type: "in", status: "done", created_at: "2026-12-01" },
+    ],
+    orderLines: [
+      { id: "l1", order_id: "o1", item_id: "a", qty: 40, received: 0 },
+      { id: "l2", order_id: "o1", item_id: "b", qty: 5, received: 2 },
+      { id: "l3", order_id: "o1", item_id: "c", qty: 3, received: 3 },
+      { id: "l4", order_id: "i1", item_id: "c", qty: 6, received: 1 },
+    ],
+  });
+  await ok("a pick list walks the shelves in order (A-2 before A-10), then Not placed for what they lack", () => {
+    const st = W.pickList(shop(), { id: "o1" });
+    eq(st.map((x) => `${x.code || "-"}:${x.item}:${x.qty}`).join(" "), "A-2:a:15 A-10:a:10 B-1:b:3 -:a:15", "stops");
+  });
+  await ok("a pick list leaves out retired shelves and lines already done", () => {
+    const st = W.pickList(shop(), { id: "o1" });
+    eq(st.some((x) => x.code == "Z-9"), false, "retired shelf");
+    eq(st.some((x) => x.item == "c"), false, "line done");
+  });
+  await ok("put away lists products with stock not on a shelf", () => {
+    eq(W.putList(shop()).map((x) => `${x.item.id}:${x.n}`).join(" "), "a:20", "Beer: 50 - 30 on shelves");
+  });
+  await ok("waiting orders come oldest first, and the job counts", () => {
+    const s = shop();
+    eq(W.waitingOrders(s, "out").map((o) => o.id).join(","), "o0,o1", "oldest first");
+    const n = W.jobCounts(s, true);
+    eq(`${n.recv}/${n.put}/${n.pick}`, "1/1/2", "counts");
+    eq(W.jobCounts(s, false).put, 0, "no shelves: nothing to put away");
+  });
+  await ok("the shelves already holding a product, most first, no retired ones", () => {
+    eq(W.shelvesOf(shop(), "a").map((x) => `${x.loc.code}:${x.qty}`).join(" "), "A-2:15 A-10:10", "shelves");
+  });
+}
+
+console.log("\nHandheld scanner as a keyboard (lib/wedge.js)");
+{
+  const { makeWedge } = await import("../src/lib/wedge.js");
+  // keys: [key, ms since the last one]; returns what was scanned
+  const play = (keys, target = { value: "" }) => {
+    let clock = 1000;
+    const got = [];
+    const k = makeWedge((code, start) => got.push([code, start?.value, start?.snap]), () => "snap", () => clock);
+    for (const [key, gap] of keys) {
+      clock += gap;
+      k({ key, target, preventDefault() {} });
+    }
+    return got;
+  };
+  const fast = (s, gap = 8) => [...s].map((c) => [c, gap]);
+  await ok("a fast burst ending in Enter is a scan", () => {
+    eq(play([...fast("8851234000011"), ["Enter", 8]]).map((x) => x[0]).join(), "8851234000011", "code");
+  });
+  await ok("Shift before each capital letter is part of the scan (shelf A-01)", () => {
+    eq(play([["Shift", 5], ["A", 5], ["-", 8], ["0", 8], ["1", 8], ["Enter", 8]]).map((x) => x[0]).join(), "A-01", "shelf code");
+  });
+  await ok("a person typing slowly is not a scan", () => {
+    eq(play([...fast("1234", 180), ["Enter", 150]]).length, 0, "slow typing");
+  });
+  await ok("fewer than 4 characters is not a scan", () => {
+    eq(play([...fast("12"), ["Enter", 8]]).length, 0, "too short");
+  });
+  await ok("with the Lao keyboard on, a scanner's keys are read from their positions", async () => {
+    const { charOf } = await import("../src/lib/wedge.js");
+    eq(charOf({ key: "ຢ", code: "Digit1" }), "1", "digit");
+    eq(charOf({ key: "ຟ", code: "KeyA", shiftKey: true }), "A", "capital");
+    eq(charOf({ key: "ຟ", code: "KeyA" }), "a", "small");
+    eq(charOf({ key: "ຂ", code: "Minus" }), "-", "dash");
+    eq(charOf({ key: "7", code: "Digit7" }), "7", "plain ASCII as typed");
+  });
+  await ok("the box's value and the caller's state from before the burst come back", () => {
+    const got = play([...fast("A-02"), ["Enter", 8]], { value: "100" });
+    eq(got[0][1], "100", "box value before");
+    eq(got[0][2], "snap", "state before");
+  });
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
 process.exit(fails ? 1 : 0);
