@@ -90,14 +90,40 @@ html {
   z-index: -1;
   background: var(--bg);
 }
+/* Lao letters in Phetsarath OT, the Lao government font, as on the landing page
+   and in the PDFs and printed receipts (the same files: Phetsarath + DejaVu,
+   scripts/make-pdf-font.py, SIL OFL, see assets/fonts/LICENSES.txt). Only its
+   Lao letters are used (unicode-range); English words and digits keep Plus
+   Jakarta Sans. Its Lao letters look smaller than English ones at the same
+   size, so they are drawn 10% bigger. It has a regular and a bold: the app's
+   in-between 550 (menu, tags, chips, tabs, grey buttons) stays regular, and
+   600 and above (headings, names, main buttons) is bold. Precached for offline use
+   (vite.config.js). */
+@font-face {
+  font-family: "Phetsarath OT";
+  src: url("./assets/fonts/pdf-regular.ttf") format("truetype");
+  font-weight: 100 599;
+  font-display: swap;
+  size-adjust: 110%;
+  unicode-range: U+0E80-0EFF;
+}
+@font-face {
+  font-family: "Phetsarath OT";
+  src: url("./assets/fonts/pdf-bold.ttf") format("truetype");
+  font-weight: 600 900;
+  font-display: swap;
+  size-adjust: 110%;
+  unicode-range: U+0E80-0EFF;
+}
 body {
   background: var(--bg);
   color: var(--text);
   /* Plus Jakarta (the landing page's face) has no Lao, so Lao falls through to
-     Noto Sans Lao, bundled with the app: Lao never depends on whatever font
-     the device happens to ship with. */
+     Phetsarath OT (below), then Noto Sans Lao if that file can't load: both are
+     bundled with the app, so Lao never depends on the device's own fonts. */
   font:
     15px "Plus Jakarta Sans Variable",
+    "Phetsarath OT",
     "Noto Sans Lao",
     system-ui,
     -apple-system,
@@ -2364,14 +2390,23 @@ button.wrow:hover {
   .wjobs {
     gap: 10px;
   }
+  /* Phone: the icon and the number on the top row, the job's name on its own
+     row, so a Lao name never breaks in the middle of a word. */
   .wjob {
+    grid-template-columns: auto minmax(0, 1fr);
     padding: 14px;
   }
   .wjob .ic {
     width: 40px;
     height: 40px;
   }
+  .wjob em {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
   .wjob b {
+    grid-column: 1 / -1;
     font-size: 17px;
   }
 }
