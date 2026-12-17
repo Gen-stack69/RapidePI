@@ -1,5 +1,5 @@
 // Invite links: the owner's "Invite a cashier" gives a link such as
-// https://cashier.rapidewms.workers.dev/#join=ABCD2345 to send on WhatsApp.
+// https://cashier.rapideims.com/#join=ABCD2345 to send on WhatsApp.
 // Opening it keeps the code on this device (it must outlive the sign-up email
 // round trip), and the app joins the shop with it as soon as someone is
 // signed in (main.js enter()). A code works once, for 24 hours (005).

@@ -49,9 +49,11 @@ Needs Node.js. First time: `npm install`.
 
 | Site | Address | Built from |
 |---|---|---|
-| The app (owners and managers) | https://rapidepi.rapidewms.workers.dev/ | `wrangler.jsonc`, `npm run build` |
-| Cashier site | https://cashier.rapidewms.workers.dev/ | `wrangler.cashier.jsonc`, same build with `VITE_APP_MODE=cashier` |
-| Landing page (Lao + English, sign-up links) | https://rapidewms.rapidewms.workers.dev/ | `wrangler.landing.jsonc`, `npm run build:landing` |
+| The app (owners and managers) | https://app.rapideims.com/ | `wrangler.jsonc`, `npm run build` |
+| Cashier site | https://cashier.rapideims.com/ | `wrangler.cashier.jsonc`, same build with `VITE_APP_MODE=cashier` |
+| Landing page (Lao + English, sign-up links) | https://rapideims.com/ (and www) | `wrangler.landing.jsonc`, `npm run build:landing` |
+
+The domain `rapideims.com` is registered at Z.com with its DNS on Cloudflare; each Worker attaches its address itself (`routes` in its config). The old `*.rapidewms.workers.dev` addresses stay on (`workers_dev`): an installed app and its unsent offline sales belong to the address it was installed from.
 
 The Supabase keys for these are build variables in the Cloudflare dashboard, never in this repository (it is public).
 

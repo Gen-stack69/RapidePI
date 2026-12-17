@@ -528,8 +528,8 @@ await ok("manager PIN: remembered 5 minutes for deliveries only, 5 wrong tries l
 
 await ok("invite links go to the right site", async () => {
   const { inviteLink } = await import("../src/lib/invite.js");
-  eq(inviteLink("ABCD2345", "cashier"), "https://cashier.rapidewms.workers.dev/#join=ABCD2345", "cashier");
-  eq(inviteLink("ABCD2345", "staff"), "https://rapidepi.rapidewms.workers.dev/#join=ABCD2345", "manager");
+  eq(inviteLink("ABCD2345", "cashier"), "https://cashier.rapideims.com/#join=ABCD2345", "cashier");
+  eq(inviteLink("ABCD2345", "staff"), "https://app.rapideims.com/#join=ABCD2345", "manager");
 });
 
 await ok("dashboard movement chart leaves voided sales out", () => {

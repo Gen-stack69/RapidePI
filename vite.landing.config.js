@@ -1,6 +1,6 @@
 // Builds the landing page (landing/) as a site of its own, separate from the
 // app: `npm run build:landing` writes it to dist-landing/, which the Worker in
-// wrangler.landing.jsonc serves at rapidewms.rapidewms.workers.dev.
+// wrangler.landing.jsonc serves at rapideims.com.
 // `npm run dev:landing` serves it locally.
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
