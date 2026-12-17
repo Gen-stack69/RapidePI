@@ -1,6 +1,7 @@
 // Cloudflare Workers: serves the landing page (dist-landing/, built by
-// `npm run build:landing`) at rapidewms.rapidewms.workers.dev. The app itself
-// is the other Worker, in wrangler.jsonc.
+// `npm run build:landing`) at rapideims.com and www.rapideims.com (the old
+// address, rapidewms.rapidewms.workers.dev, stays on). The app itself is the
+// other Worker, in wrangler.jsonc.
 //
 // Cloudflare builds it from GitHub on every push to master:
 //   build command:  npm run build:landing
@@ -9,6 +10,11 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "rapidewms",
   "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "rapideims.com", "custom_domain": true },
+    { "pattern": "www.rapideims.com", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dist-landing"
   }

@@ -1,6 +1,11 @@
 // Cloudflare Workers: serves the built app (dist/) as static files at
-// rapidepi.rapide.workers.dev. A Worker is used rather than Cloudflare Pages
-// because Lao Telecom blocks every *.pages.dev address; workers.dev opens.
+// app.rapideims.com. The old address, rapidepi.rapidewms.workers.dev, stays on
+// (workers_dev) because an installed app and its unsent offline sales belong to
+// the address it was installed from. A Worker is used rather than Cloudflare
+// Pages because Lao Telecom blocks every *.pages.dev address.
+//
+// routes: Cloudflare makes the DNS record and certificate for each address
+// itself on deploy (rapideims.com's DNS is on this Cloudflare account).
 //
 // Cloudflare builds it from GitHub on every push to master:
 //   build command:  npm run build
@@ -11,6 +16,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "rapidepi",
   "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "routes": [{ "pattern": "app.rapideims.com", "custom_domain": true }],
   "assets": {
     "directory": "./dist"
   }

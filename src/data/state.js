@@ -43,7 +43,7 @@ export const isOwner = () => state.role == "owner";
 // A cashier (021): sells, looks up products and stock, changes nothing else.
 // The database enforces it; the app only shows what the cashier may use.
 export const isCashier = () => state.role == "cashier";
-// The cashier site (cashier.rapidewms.workers.dev, or a build with
+// The cashier site (cashier.rapideims.com, or a build with
 // VITE_APP_MODE=cashier) shows cashier mode to everyone who signs in there.
 export const CASHIER_SITE =
   import.meta.env?.VITE_APP_MODE == "cashier" ||
@@ -76,6 +76,6 @@ if (typeof location != "undefined" && new URLSearchParams(location.search).get("
   history.replaceState(null, "", u.pathname + u.search + u.hash);
 }
 /** Where cashiers sign in. */
-export const CASHIER_URL = "https://cashier.rapidewms.workers.dev/";
+export const CASHIER_URL = "https://cashier.rapideims.com/";
 /** Where owners and managers sign in. */
-export const MANAGER_URL = "https://rapidepi.rapidewms.workers.dev/";
+export const MANAGER_URL = "https://app.rapideims.com/";

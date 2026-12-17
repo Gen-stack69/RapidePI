@@ -10,7 +10,7 @@ import "@fontsource-variable/plus-jakarta-sans";
 // ---------------------------------------------------------------------------
 const CONFIG = {
   // Where "Sign in" and "Start free trial" go: the app's own site.
-  app: "https://rapidepi.rapidewms.workers.dev/",
+  app: "https://app.rapideims.com/",
   prices: { plus: 350000, pro: 450000, max: 500000 },
   // WhatsApp and phone: the full number with country code. The phone is shown
   // as written here, so spaces make it easier to read.

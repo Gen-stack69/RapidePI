@@ -75,9 +75,10 @@ Till and stock app for small shops in Laos: products, stock, barcode scanning, s
 - `scripts/`: tests, i18n check, backups
 
 ### Deploys (Cloudflare builds from GitHub on every push to `master`)
-- `wrangler.jsonc`: main app, rapidepi.rapidewms.workers.dev
-- `wrangler.cashier.jsonc`: cashier site (same build, `VITE_APP_MODE=cashier`)
-- `wrangler.landing.jsonc`: landing page (`npm run build:landing`)
+- `wrangler.jsonc`: main app, app.rapideims.com
+- `wrangler.cashier.jsonc`: cashier site, cashier.rapideims.com (same build, `VITE_APP_MODE=cashier`)
+- `wrangler.landing.jsonc`: landing page, rapideims.com + www (`npm run build:landing`)
+- The old `*.rapidewms.workers.dev` addresses stay on (`workers_dev: true`) for apps installed from them
 - `.github/workflows/pages.yml`: runs the tests and publishes the demo to GitHub Pages. If it fails with "No artifacts named github-pages", re-run it (`gh run rerun <id>`)
 - Each pushed branch gets preview links: `https://<branch>.rapidepi.pages.dev` and `https://<branch>-cashier.rapidewms.workers.dev`. They use the REAL production database
 

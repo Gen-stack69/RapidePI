@@ -1,4 +1,5 @@
-// Cloudflare Workers: the cashier site, cashier.rapidewms.workers.dev. The same
+// Cloudflare Workers: the cashier site, cashier.rapideims.com (the old address,
+// cashier.rapidewms.workers.dev, stays on for apps installed from it). The same
 // app as wrangler.jsonc (rapidepi), built with VITE_APP_MODE=cashier: the till,
 // products and stock to look at, and the scanner to look up. What a cashier
 // may do is enforced by the database (021_cashier_role.sql), not by this site.
@@ -12,6 +13,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "cashier",
   "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "routes": [{ "pattern": "cashier.rapideims.com", "custom_domain": true }],
   "assets": {
     "directory": "./dist"
   }

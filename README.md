@@ -8,9 +8,11 @@ Till (point of sale) and stock app for small shops in Laos, in **Lao and English
 
 | Site | Address | Config |
 |---|---|---|
-| The app | https://rapidepi.rapidewms.workers.dev/ | `wrangler.jsonc` |
-| Cashier site | https://cashier.rapidewms.workers.dev/ | `wrangler.cashier.jsonc` (same build, `VITE_APP_MODE=cashier`) |
-| Landing page | https://rapidewms.rapidewms.workers.dev/ | `wrangler.landing.jsonc` |
+| The app | https://app.rapideims.com/ | `wrangler.jsonc` |
+| Cashier site | https://cashier.rapideims.com/ | `wrangler.cashier.jsonc` (same build, `VITE_APP_MODE=cashier`) |
+| Landing page | https://rapideims.com/ (and www) | `wrangler.landing.jsonc` |
+
+The old addresses (rapidepi, cashier and rapidewms `.rapidewms.workers.dev`) still open the same sites, so apps installed from them keep working.
 
 The Supabase keys for these are build variables in the Cloudflare dashboard, never in this repository: **it is public**.
 
