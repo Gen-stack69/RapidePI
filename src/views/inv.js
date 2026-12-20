@@ -1,5 +1,6 @@
 import { E, fmt, num, dateText, expiryNote } from "../lib/util.js";
-import { t, catText } from "../i18n/index.js";
+import { t } from "../i18n/index.js";
+import { catText } from "../lib/report.js";
 import { isOwner, cashierUi, photoSrc } from "../data/store.js";
 import { status, undatedBatches } from "../lib/expiry.js";
 import { SIGN } from "../lib/rates.js";
