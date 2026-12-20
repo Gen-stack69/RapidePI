@@ -5,7 +5,7 @@
 import { $, E, fmt, num, dt, toast, dateText, form, reasonFields, reasonOf } from "../lib/util.js";
 import { t, tn, fTime } from "../i18n/index.js";
 import * as store from "../data/store.js";
-import { state, isOwner, canWrite, cashierUi } from "../data/store.js";
+import { state, isOwner, canWrite, cashierUi, tillPage } from "../data/store.js";
 import { lookupCode, status } from "../lib/expiry.js";
 import { receiptHtml, printReceipt, paper } from "../lib/receipt.js";
 import { isQr } from "../lib/camera.js";
@@ -282,7 +282,7 @@ function suggest() {
 
 // With a server, only a device registered as a till sells (004_till_limit.sql).
 const noTill = () => store.configured && !store.myTill();
-const tillProblem = () => t(state.tillFull ? "err.tillFull" : "err.noTill", { max: state.shop?.max_tills ?? "" });
+const tillProblem = () => t(state.tillFull ? "err.tillFull" : "err.noTill", { max: state.shop?.max_tills ?? "", page: t(tillPage()) });
 
 export async function charge() {
   if (!canWrite()) return toast(t("err.readonly"), true);

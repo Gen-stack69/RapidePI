@@ -2,8 +2,8 @@
 // isolation and stock rules; this module just calls it and keeps a local copy
 // of the current shop's data for rendering.
 import { createClient } from "@supabase/supabase-js";
-import { state, emit, canWrite } from "./state.js";
-import { err } from "../i18n/index.js";
+import { state, emit, canWrite, tillPage } from "./state.js";
+import { t, err } from "../i18n/index.js";
 import { pageAll } from "./page.js";
 import * as apply from "./apply.js";
 import * as Q from "./queue.js";
@@ -102,8 +102,8 @@ function friendly(e) {
   // 023: what the plan includes
   const lim = /plan limit: (products|staff|photos) (\d+)/i.exec(m);
   if (lim) return err({ products: "err.limItems", staff: "err.limStaff", photos: "err.limPhotos" }[lim[1]], { max: lim[2] });
-  if (/not a till/i.test(m)) return err("err.noTill");
-  if (/till retired/i.test(m)) return err("err.tillRetired");
+  if (/not a till/i.test(m)) return err("err.noTill", { page: t(tillPage()) });
+  if (/till retired/i.test(m)) return err("err.tillRetired", { page: t(tillPage()) });
   if (/invite code not valid/i.test(m)) return err("err.badInvite");
   if (/pack not found/i.test(m)) return err("err.packNotFound");
   if (/already a member/i.test(m)) return err("err.alreadyMember");
