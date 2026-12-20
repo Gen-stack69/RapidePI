@@ -10,10 +10,17 @@
 // A column type is "s" text, "c" centred text, "n" a quantity, "m" an amount in kip.
 // Quantities are only added up when the rows share one unit: 12 boxes and
 // 3 cartons do not make 15 of anything.
-import { t, catText } from "../i18n/index.js";
+import { t } from "../i18n/index.js";
 import { saleNo, unplaced } from "../data/apply.js";
 import { daysLeft, status, SOON_DAYS } from "./expiry.js";
 import { colName } from "./xlsxw.js";
+
+/** A product's category to show. "General" is what a product without one is
+ * saved with (remote.js saveItem, imports): shown in the person's language. */
+export const catText = (c) => {
+  const s = String(c ?? "").trim();
+  return !s || s == "General" ? t("cat.general") : s;
+};
 
 const p2 = (n) => String(n).padStart(2, "0");
 const asDate = (x) => (typeof x == "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? new Date(x + "T00:00:00") : new Date(x));

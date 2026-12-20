@@ -78,13 +78,6 @@ export function err(code, params) {
   return e;
 }
 
-/** A product's category to show. "General" is what a product without one is
- * saved with (remote.js saveItem, imports): shown in the person's language. */
-export const catText = (c) => {
-  const s = String(c ?? "").trim();
-  return !s || s == "General" ? t("cat.general") : s;
-};
-
 /** Message for any thrown value, translated when it carries a code. */
 export const errText = (e) => (e && e.code ? t(e.code, e.params) : (e && e.message) || String(e));
 
