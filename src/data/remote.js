@@ -37,6 +37,9 @@ function friendly(e) {
   const old = /expired stock: (.+?) has (\S+) in date/i.exec(m);
   if (old) return err("err.expiredSale", { name: state.items.find((i) => i.sku == old[1])?.name || old[1], n: old[2] });
   if (/a reason is needed|unknown reason/i.test(m)) return err("err.needReason");
+  // 041
+  const unknownPrice = /offline price not known: (.+)$/im.exec(m);
+  if (unknownPrice) return err("err.offlinePrice", { name: state.items.find((i) => i.sku == unknownPrice[1])?.name || unknownPrice[1] });
   if (/packs_count_before_price/i.test(m)) return err("err.packCountFirst");
   if (/a pack holds more than 1/i.test(m)) return err("err.packSize");
   // 032: places
@@ -559,15 +562,15 @@ export async function saveItem(id, f) {
   let itemId = id;
   if (id) await must(sb.from("items").update({ ...row, updated_at: new Date().toISOString() }).eq("id", id));
   else itemId = (await must(sb.from("items").insert({ ...row, shop_id: state.shop.id }).select("id").single())).id;
-  const qty = Math.max(+f.qty || 0, 0), // as the demo does (local.js): never below zero
+  const qty = +f.qty || 0,
     cur = state.items.find((i) => i.id == id)?.qty ?? 0;
-  const note = id ? "edit" : "initial";
-  // Stock going up may carry an expiry date, which set_stock has no room for.
+  // Only up, with the expiry date it may carry. The form takes stock down
+  // through adjust() with a reason, as Remove stock does (041).
   if (qty > cur) {
-    await must(sb.rpc("adjust_stock", stockParams(itemId, qty - cur, note, f.expiry)));
+    await must(sb.rpc("adjust_stock", stockParams(itemId, qty - cur, id ? "edit" : "initial", f.expiry)));
     if (f.batch?.trim())
       await must(sb.rpc("set_lot_batch", { p_item: itemId, p_expiry: f.expiry || null, p_batch: f.batch.trim(), p_add: true }));
-  } else if (qty < cur) await must(sb.rpc("set_stock", { p_item: itemId, p_qty: qty, p_note: note }));
+  }
   await refresh();
 }
 

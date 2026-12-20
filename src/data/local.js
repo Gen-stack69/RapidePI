@@ -279,7 +279,8 @@ export async function saveItem(id, f) {
   let it = id && db.items.find((i) => i.id == id && i.shop_id == shopId());
   if (it) Object.assign(it, row);
   else db.items.push((it = { id: uid(), shop_id: shopId(), qty: 0, created_at: nowIso(), ...row }));
-  setStockRaw(it.id, Math.max(0, +f.qty || 0), id ? "edit" : "initial", f.expiry || null);
+  // Only up: the form takes stock down through adjust() with a reason (041).
+  if (+f.qty > +it.qty) setStockRaw(it.id, +f.qty, id ? "edit" : "initial", f.expiry || null);
   if (f.batch) apply.setBatch(db, it.id, f.expiry || null, f.batch);
   await commit();
 }

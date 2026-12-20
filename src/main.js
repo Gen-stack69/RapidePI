@@ -559,7 +559,18 @@ async function itemForm(id, code, start = null) {
     // Quantity left as it was shown: keep the stock as it is now. A sale or
     // delivery on another till while the form was open must not be undone.
     if (id && +f.qty == shown) f.qty = state.items.find((x) => x.id == id)?.qty ?? f.qty;
+    // Lowered: taken out as Remove stock does, with a reason and the PIN (041).
+    const now = id ? +(state.items.find((x) => x.id == id)?.qty ?? 0) : 0,
+      down = id && +f.qty < now ? now - Math.max(+f.qty || 0, 0) : 0;
+    let out = null;
+    if (down) {
+      out = reasonOf(f);
+      if (out.why) return out.why;
+      const no = await pinCheck(f, "out");
+      if (no) return no;
+    }
     await store.saveItem(id, f);
+    if (down) await store.adjust(id, -down, "manual", null, out);
     // The product is saved first, so a photo that can't be sent (no
     // internet, too big) never loses what was typed.
     const saved = id || state.items.find((x) => x.sku.toLowerCase() == f.sku.trim().toLowerCase())?.id;
@@ -616,6 +627,8 @@ function itemFields(id, i, check) {
     },
     { k: "barcode", label: t("f.barcode"), value: i.barcode ?? "" },
     { k: "qty", label: t("f.qty"), type: "number", value: +i.qty },
+    // Lowering the quantity takes stock out: why, and the PIN (025, 039, 041).
+    ...(id ? [{ ...reasonFields("remove")[0], label: t("f.reasonLower") }, reasonFields("remove")[1], ...pinField("out")] : []),
     {
       k: "expiry",
       label: t(id ? "f.expiryAdded" : "f.expiry"),
@@ -2197,10 +2210,12 @@ async function enter() {
     if (await store.openCached()) return;
     throw e;
   }
-  // Opened from an invite link: join that shop now, and open it.
+  // Opened from an invite link: join that shop now, and open it. Someone
+  // already in a shop is asked first: a link from a stranger must not move a
+  // cashier into a look-alike shop with someone else's bank QR.
   const code = store.configured && pendingJoin();
-  if (code) {
-    clearJoin();
+  if (code) clearJoin();
+  if (code && (!shops.length || confirm(t("ask.join", { code: code.slice(0, 4) + "-" + code.slice(4) })))) {
     try {
       const id = await store.joinShop(code);
       localStorage["rapidewms.lastShop." + state.user?.id] = id;
