@@ -488,7 +488,7 @@ function cartHtml(need) {
           needsExpired(it, need.get(it.id) || 0, st.cart)
             ? sellExpired()
               ? `<span class="warn">${t("pos.expiredSelling")}</span>`
-              : `<span class="bad">${t("pos.expiredBlock", { n: num(inDate(it)) })}</span>`
+              : `<span class="bad">${t(cashierUi() ? "pos.expiredBlockCs" : "pos.expiredBlock", { n: num(inDate(it)) })}</span>`
             : expired
               ? `<span class="warn">${t("pos.expiredStock", { d: dateText(expired.expiry) })}</span>`
               : "",

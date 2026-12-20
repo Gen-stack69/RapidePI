@@ -333,7 +333,7 @@ function banners(expired, lo) {
       ),
     // Only on the screens built from orders/movements; products are never capped.
     state.truncated && ["dash", "ord", "rep"].includes(view) && card(t("msg.truncated")),
-    expired && !["exp", "pos"].includes(view) && card(`${t("msg.expired", { n: expired })}${VIEWS_OK() ? "" : ` <a href="#exp">${t("msg.openExp")}</a>`}`),
+    expired && !["exp", "pos"].includes(view) && card(`${tn("msg.expired", expired)}${VIEWS_OK() ? "" : ` <a href="#exp">${t("msg.openExp")}</a>`}`),
     state.settings.low_alert && lo && !["auto", "pos"].includes(view) && card(tn("msg.low", lo)),
   ]
     .filter(Boolean)
