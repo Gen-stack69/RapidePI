@@ -1,5 +1,6 @@
 // First, so every module after it can make IDs (see uuid.js).
 import "./lib/uuid.js";
+import { takeLinkError } from "./lib/linkerr.js"; // before Supabase reads the address
 import "./styles.css";
 // Lao glyphs, bundled with the app rather than fetched from a CDN, so Lao still
 // renders with no internet. Only the Lao subset is pulled in: ~9 KB a weight.
@@ -2293,7 +2294,7 @@ if (!store.configured) {
         Object.assign(scanner.scanUi, { party: "", review: false });
         worker.reset();
         await scanner.cam(false);
-        return showAuth();
+        return showAuth("in", takeLinkError() ? t("auth.linkExpired") : "");
       }
       if (state.user?.id == session.user.id && state.shop) return;
       state.user = session.user;

@@ -317,6 +317,7 @@ export default {
   "auth.nameShop": "Name your shop",
   "auth.staffLater": "You become the owner and can add cashiers later.",
   "auth.shopName": "Shop name",
+  "auth.linkExpired": "That email link has expired or was already used. Sign in, or ask for a new link.",
   "auth.startTrial": "Start free trial",
   "auth.localNote": "Local demo mode: data stays in this browser.",
   "auth.localUser": "local demo (this browser only)",
@@ -816,7 +817,8 @@ export default {
   "imp.f.sales.total": "Line total before discount (₭)",
   "imp.f.sales.discount": "Discount (₭)",
   "imp.f.sales.method": "Payment type",
-  "imp.f.sales.type": "Receipt type or status",
+  "imp.f.sales.type": "Receipt type",
+  "imp.f.sales.status": "Status",
   // ---------- QR payment ----------
   "sys.payQr": "QR payment",
   "sys.payQrNote": "Customers pay by scanning your shop's bank QR with their bank app (BCEL One, LDB, JDB…). Take a photo of your QR sticker, or pick a screenshot of it from your bank app. The till then shows it with the total filled in.",

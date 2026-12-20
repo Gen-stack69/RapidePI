@@ -72,7 +72,7 @@ export default function admin(s) {
   )}</p><div class="row mt"><button class="g" data-act="adminLoad">${t("adm.refresh")}</button></div>${
     failed ? `<p class="bad mt">${E(failed)}</p>` : ""
   }${
-    list == null
+    list == null && !failed
       ? `<p class="mut mt">${t("adm.loading")}</p>`
       : pending.length
         ? `<table class="mt"><tbody>${pending.map(row).join("")}</tbody></table>`

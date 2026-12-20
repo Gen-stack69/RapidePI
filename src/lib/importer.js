@@ -48,7 +48,9 @@ export const KINDS = {
     { k: "discount", names: ["discounts", "discount", "ສ່ວນຫຼຸດ"] },
     { k: "method", names: ["payment type", "payment method", "payment", "method", "ການຊຳລະ"] },
     // Refunds and cancelled receipts are left out.
-    { k: "type", names: ["receipt type", "status", "type"] },
+    { k: "type", names: ["receipt type", "type"] },
+    // Its own column: a Loyverse "Sale" receipt can have the status "Cancelled".
+    { k: "status", names: ["status", "receipt status"] },
   ],
 };
 
@@ -124,7 +126,11 @@ export function dateOrder(values) {
 }
 export function parseDate(v, order = "dmy") {
   if (v instanceof Date) return isNaN(v) ? null : v;
-  if (typeof v == "number" && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)); // Excel serial
+  // An Excel date number is the shop's own clock time, not UTC: noon stays noon.
+  if (typeof v == "number" && v > 20000 && v < 80000) {
+    const u = new Date(Math.round((v - 25569) * 864e5));
+    return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds());
+  }
   const s = String(v ?? "").trim();
   if (!s) return null;
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(s);
@@ -190,7 +196,7 @@ export function build(kind, rows, map) {
     for (const r of rows) {
       const ref = text(r, "ref"),
         qty = num(r, "qty", NaN);
-      if (!ref || !(qty > 0) || SKIP.test(text(r, "type"))) continue;
+      if (!ref || !(qty > 0) || SKIP.test(text(r, "type")) || SKIP.test(text(r, "status"))) continue;
       const at = parseDate(get(r, "date"), order);
       if (!at) continue;
       const total = num(r, "total", NaN),

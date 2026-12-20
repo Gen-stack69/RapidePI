@@ -6,8 +6,8 @@
 // Every backup for a fortnight, then one a week for ten weeks, then one a month
 // for a year, then one a year for ever. Corruption and mistaken deletions are
 // often noticed weeks after the fact, so a single bad night cannot roll off the
-// end; and because Lao tax invoices must be kept for ten years, the oldest copy
-// of each year is never thrown away.
+// end; and because Lao tax invoices must be kept for ten years, the newest copy
+// of each year (its last day, holding the whole year) is never thrown away.
 
 const DAY = 864e5;
 
