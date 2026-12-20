@@ -10,7 +10,7 @@
 // A column type is "s" text, "c" centred text, "n" a quantity, "m" an amount in kip.
 // Quantities are only added up when the rows share one unit: 12 boxes and
 // 3 cartons do not make 15 of anything.
-import { t } from "../i18n/index.js";
+import { t, catText } from "../i18n/index.js";
 import { saleNo, unplaced } from "../data/apply.js";
 import { daysLeft, status, SOON_DAYS } from "./expiry.js";
 import { colName } from "./xlsxw.js";
@@ -313,7 +313,7 @@ const BUILD = {
     const n = cols.length,
       cats = new Map();
     for (const i of [...s.items].sort(byName)) {
-      const c = String(i.category || "").trim() || t("rp.noCategory");
+      const c = catText(i.category);
       if (!cats.has(c)) cats.set(c, []);
       cats.get(c).push(i);
     }

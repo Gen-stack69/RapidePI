@@ -1,5 +1,5 @@
 import { E, fmt, num, dateText, expiryNote } from "../lib/util.js";
-import { t } from "../i18n/index.js";
+import { t, catText } from "../i18n/index.js";
 import { isOwner, cashierUi, photoSrc } from "../data/store.js";
 import { status, undatedBatches } from "../lib/expiry.js";
 import { SIGN } from "../lib/rates.js";
@@ -86,7 +86,7 @@ export function shown(s, bats = batchesOf(s), where = placesOf(s)) {
       (i) =>
         pass(i) &&
         (!q ||
-          [i.sku, i.name, i.category, i.barcode, ...(bats.get(i.id) || []).map((l) => l.batch || ""), ...(where.get(i.id) || []).map((p) => p.code)]
+          [i.sku, i.name, i.category, catText(i.category), i.barcode, ...(bats.get(i.id) || []).map((l) => l.batch || ""), ...(where.get(i.id) || []).map((p) => p.code)]
             .join(" ")
             .toLowerCase()
             .includes(q)),
@@ -195,7 +195,7 @@ function rowOf(s, i, q, ro, l, bats, where, packsOf, boxes, waits) {
     0,
     pic ? `<span class="skuph"><img class="ph" src="${E(pic)}" alt="" loading="lazy"><b>${E(i.sku)}</b></span>` : `<b>${E(i.sku)}</b>`,
     pic ? "sku hasph" : "sku",
-  )}${td(1, name, "nm")}${td(2, E(i.category))}${td(
+  )}${td(1, name, "nm")}${td(2, E(catText(i.category)))}${td(
     3,
     num(i.qty) + (i.unit ? " " + E(i.unit) : "") + (low ? " ⚠" : ""),
     low ? "warn" : "",

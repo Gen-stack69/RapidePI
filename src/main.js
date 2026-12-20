@@ -614,7 +614,8 @@ function itemFields(id, i, check) {
     { k: "name", label: t("f.name"), value: i.name, required: true },
     // Optional: a picture helps staff pick the right product.
     { k: "photo", label: t("f.photo"), type: "photo", value: photo, hint: t("f.photoHint") },
-    { k: "category", label: t("f.category"), value: i.category },
+    // Empty here for the default, so it is never saved back in English (catText).
+    { k: "category", label: t("f.category"), value: String(i.category ?? "").trim() == "General" ? "" : i.category },
     { k: "unit", label: t("f.unit"), value: i.unit || "", hint: t("f.unitHint") },
     {
       k: "kind",
