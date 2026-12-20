@@ -802,6 +802,16 @@ await ok("this app's own Inventory export is recognised", async () => {
     m = IM.guessColumns(head, "products");
   eq(`${m.qty} ${m.min_qty} ${m.cost} ${m.price} ${m.price_wholesale} ${m.wholesale_min_qty} ${m.kind} ${m.unit}`, "4 5 6 7 8 9 11 13", "map");
 });
+await ok("a price list written the Lao way imports at the right prices", async () => {
+  const head = ["SKU", "Name", "Qty", "Cost", "Price"],
+    rows = [
+      ["BEER", "Beerlao", "24", "9.500", "12.000"],
+      ["RICE", "Rice 1kg", "1,5", "8.000", "10.000"],
+    ],
+    m = IM.guessColumns(head, "products");
+  const { records } = IM.build("products", rows, m);
+  eq(records.map((r) => `${r.sku}:${r.qty}:${r.cost}:${r.price}`).join(" "), "BEER:24:9500:12000 RICE:1.5:8000:10000", "rows");
+});
 await ok("an imported product keeps its expiry date and becomes consumable", async () => {
   const head = ["SKU", "Name", "Qty", "Kind", "Next expiry"],
     rows = [
@@ -822,6 +832,14 @@ await ok("money and dates as other systems write them", async () => {
   eq(IM.number("₭12,000"), 12000, "kip");
   eq(IM.number("฿1,234.50"), 1234.5, "baht");
   eq(isNaN(IM.number("")), true, "blank");
+  // Lao style (dots for thousands, comma for decimals), decided once per file
+  eq(IM.numberStyle(["12.000", "5.000", "8.500"]), "comma", "Lao price list");
+  eq(IM.numberStyle(["1,5", "2,75"]), "comma", "Lao decimals");
+  eq(IM.numberStyle(["12,000", "1,234.50"]), "dot", "English");
+  eq(IM.numberStyle(["1,500", "2,000"]), "dot", "1,500 alone stays one thousand five hundred");
+  eq(IM.numberStyle(["12.5", "3"]), "dot", "English decimals");
+  eq(`${IM.number("12.000", "comma")} ${IM.number("1.234.567", "comma")} ${IM.number("1,5", "comma")} ${IM.number("1.234,50", "comma")}`, "12000 1234567 1.5 1234.5", "read the Lao way");
+  eq(IM.number("1,5"), 15, "the English way, unchanged");
   const d = IM.parseDate("14/11/2026 13:05", "dmy");
   eq(`${d.getDate()}/${d.getMonth() + 1} ${d.getHours()}:${d.getMinutes()}`, "14/11 13:5", "day first");
   eq(IM.dateOrder(["11/02/26 1:05 PM", "11/14/26 9:00 AM"]), "mdy", "month first seen");
