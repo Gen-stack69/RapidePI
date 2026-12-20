@@ -60,6 +60,9 @@ try {
   WORK = localStorage.getItem("rapide.work") == "1";
 } catch {}
 export const workerUi = () => WORK && !cashierUi();
+// The screen with "Use this device as a till": Account on the cashier site and
+// in worker mode, Shop & backup in the full app (an i18n key, for till notes).
+export const tillPage = () => (cashierUi() || workerUi() ? "nav.acct" : "nav.sys");
 export function setWorkMode(on) {
   WORK = !!on;
   try {
