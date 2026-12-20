@@ -105,11 +105,30 @@ export function guessColumns(head, kind) {
   return map;
 }
 
-/** "₭12,000", "12 000", "฿1,234.50" -> number; blank -> NaN. */
-export function number(v) {
+/** "₭12,000", "12 000", "฿1,234.50" -> number; blank -> NaN. With style
+ * "comma" (see numberStyle), as Lao writes them: "12.000" -> 12000, "1,5" -> 1.5. */
+export function number(v, style = "dot") {
   if (typeof v == "number") return v;
-  const s = String(v ?? "").replace(/[^\d.\-]/g, "");
+  let s = String(v ?? "").replace(/[^\d.,\-]/g, "");
+  s = style == "comma" ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
   return s ? +s : NaN;
+}
+
+// How a file writes its numbers, decided once per file like the date order:
+// "dot" (1,234.5, as in English) or "comma" (1.234,5, as the app's own Lao
+// screens and many Lao price lists do). Each number that can only be read one
+// way counts; "12.000" counts for comma too, as kip has no 3-decimal prices.
+// "1,500" alone stays dot (one thousand five hundred), as before.
+export function numberStyle(values) {
+  let dot = 0,
+    comma = 0;
+  for (const v of values) {
+    if (typeof v == "number") continue;
+    const s = String(v ?? "").replace(/[^\d.,]/g, "");
+    if (/\..*,|\.\d{3}\.|^\d+,\d{1,2}$|^\d{1,3}\.\d{3}$/.test(s)) comma++;
+    else if (/,.*\.|,\d{3},|^\d+\.\d{1,2}$/.test(s)) dot++;
+  }
+  return comma > dot ? "comma" : "dot";
 }
 
 // Dates come as Date objects (Excel), ISO text, or d/m/y or m/d/y text. Day
@@ -152,6 +171,8 @@ export function parseDate(v, order = "dmy") {
   return isNaN(any) ? null : any;
 }
 
+// The columns that hold numbers (what numberStyle reads).
+const NUMBERS = ["qty", "min_qty", "cost", "price", "price_wholesale", "wholesale_min_qty", "total", "discount"];
 const TRANSFER = /transfer|bank|qr|bcel|onepay|ldb|jdb|card|wallet|ໂອນ/i;
 const SKIP = /refund|cancel|void|return|ຍົກເລີກ|ຄືນ/i;
 
@@ -160,8 +181,9 @@ const SKIP = /refund|cancel|void|return|ຍົກເລີກ|ຄືນ/i;
 export function build(kind, rows, map) {
   const get = (r, k) => (map[k] >= 0 ? r[map[k]] : ""),
     text = (r, k) => String(get(r, k) ?? "").trim(),
+    style = numberStyle(rows.flatMap((r) => NUMBERS.map((k) => get(r, k)))),
     num = (r, k, d = 0) => {
-      const n = number(get(r, k));
+      const n = number(get(r, k), style);
       return isNaN(n) ? d : n;
     };
   let out = [],
