@@ -2570,6 +2570,21 @@ await rejects("a manager still can't receive at a cost directly", () =>
   });
   await rejects("a price it never had is still refused after the change", () => offR("r41-off-0004", 8500, 9004));
   await denied("nobody reads the price history", () => as(R2, "select * from price_history"));
+  await ok("a product with a pack and a priced batch can still be deleted", async () => {
+    const x = (await one(R1, "insert into items (shop_id, sku, name, price) values ($1, 'DEL-41', 'Gone', 5000) returning id", [shopR])).id;
+    await as(R1, "insert into packs (shop_id, item_id, name, size, price) values ($1, $2, 'Box', 6, 27000)", [shopR, x]);
+    await as(R1, "select adjust_stock($1, 2::numeric, 'in', '2099-02-01'::date, 'r41-del-0001', null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text, null::uuid)", [x]);
+    await db.query("update lots set price = 4000 where item_id = $1", [x]); // as the expiring-price function would
+    await as(R1, "delete from items where id = $1", [x]);
+    eq((await one(R1, "select count(*)::int n from items where id = $1", [x])).n, 0, "deleted");
+  });
+  await ok("a whole shop with packs can still be erased", async () => {
+    const s = (await one(R1, "select create_shop('Shop 41') id")).id;
+    const x = (await one(R1, "insert into items (shop_id, sku, name, price) values ($1, 'E-41', 'Erase me', 5000) returning id", [s])).id;
+    await as(R1, "insert into packs (shop_id, item_id, name, size, price) values ($1, $2, 'Box', 6, 27000)", [s, x]);
+    await db.query("delete from shops where id = $1", [s]);
+    eq((await db.query("select count(*)::int n from shops where id = $1", [s])).rows[0].n, 0, "erased");
+  });
 }
 
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");

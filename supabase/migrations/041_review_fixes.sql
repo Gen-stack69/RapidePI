@@ -132,7 +132,9 @@ begin
     v_old := array[old.price];
   end if;
   insert into price_history (shop_id, item_id, price)
-  select old.shop_id, v_item, p from unnest(v_old) p where p is not null and p > 0;
+  select old.shop_id, v_item, p from unnest(v_old) p where p is not null and p > 0
+    -- a pack or batch going with its product or shop (cascade): nothing to keep
+    and exists (select 1 from items where id = v_item) and exists (select 1 from shops where id = old.shop_id);
   return null;
 end $$;
 revoke execute on function public.keep_old_price() from public, anon, authenticated;

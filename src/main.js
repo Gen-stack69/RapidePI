@@ -658,8 +658,16 @@ function itemFields(id, i, check) {
     t("btn.save"),
     "",
     check,
-    belowCost,
+    id ? (fm) => (lowerFields(fm, +i.qty), belowCost(fm)) : belowCost,
   );
+}
+
+// The reason and PIN boxes show only while the quantity typed is below the stock.
+function lowerFields(fm, shown) {
+  const low = +fm.elements.qty?.value < shown,
+    box = (k) => fm.querySelector(`[data-field="${k}"]`);
+  for (const k of ["reason", "pin"]) if (box(k)) box(k).hidden = !low;
+  if (box("reason_text")) box("reason_text").hidden = !low || fm.elements.reason?.value != "other";
 }
 
 // A bigger unit of a product: "Carton" = 24 cans, with its own barcode and price.

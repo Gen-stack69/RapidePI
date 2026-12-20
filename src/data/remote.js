@@ -91,9 +91,10 @@ function friendly(e) {
   if (/lot not found/i.test(m)) return err("err.lotNotFound");
   // Chrome, Safari and Firefox word a lost connection differently.
   if (/failed to fetch|load failed|network/i.test(m)) return err("err.offline");
-  // The server busy for a moment (timeout, deadlock, a 502/503 page): not a
-  // "no", so queued work stays queued and is sent again (isNet).
-  if (/^(57014|40001|40P01|08|53|57P)/.test(e?.code || "") || /bad gateway|service unavailable|gateway time-?out|upstream|<html/i.test(m))
+  // The server busy for a moment (deadlock, a 502/503 page): not a
+  // "no", so queued work stays queued and is sent again (isNet). A statement
+  // timeout is not: the same work would time out again and hold up the queue.
+  if (/^(40001|40P01|08|53|57P)/.test(e?.code || "") || /bad gateway|service unavailable|gateway time-?out|upstream|<html/i.test(m))
     return err("err.busy");
   if (/unknown till/i.test(m)) return err("err.till");
   const full = /till limit reached: (\d+) of (\d+)/i.exec(m);
