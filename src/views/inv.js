@@ -28,6 +28,9 @@ function per(list, key, add) {
 // Column order, shared by the header and the per-cell mobile labels
 // (styles.css shows `data-l` instead of the hidden header on narrow screens).
 const COLS = ["th.sku", "th.name", "th.category", "th.qty", "th.min", "th.cost", "th.price", "th.value"];
+// What the shop pays is the owner's business: cashiers see no cost, and no value
+// (quantity × cost would give it away).
+const cols = () => (cashierUi() ? COLS.filter((k) => k != "th.cost" && k != "th.value") : COLS);
 
 // The soonest expiry per product (lots arrive sorted by date).
 const firstExpiry = (s) => {
@@ -101,9 +104,13 @@ export function rows(s) {
     bats = batchesOf(s),
     where = placesOf(s),
     L = shown(s, bats, where);
+  // every column, plus the one for the ⋮ menu
+  const C = cols(),
+    span = C.length + 1;
   if (!L.length)
-    return `<tr><td colspan="9" class="mut">${t(s.items.length ? "inv.noMatch" : "inv.none")}</td></tr>`;
-  const l = COLS.map((k) => E(t(k))),
+    return `<tr><td colspan="${span}" class="mut">${t(s.items.length ? "inv.noMatch" : "inv.none")}</td></tr>`;
+  // each column's label, for the phone layout; a column not in it is not shown
+  const l = Object.fromEntries(C.map((k) => [k, E(t(k))])),
     // Cashier mode: look only (stock, batches, dates), no buttons that change anything.
     ro = cashierUi(),
     packsOf = per(s.packs, "item_id"),
@@ -120,7 +127,7 @@ export function rows(s) {
   return (
     L.slice(0, ui.n)
       .map((i) => rowOf(s, i, q, ro, l, bats, where, packsOf, boxes, waits))
-      .join("") + moreRow(L.length - ui.n, "invMore", 9)
+      .join("") + moreRow(L.length - ui.n, "invMore", span)
   );
 }
 
@@ -128,7 +135,7 @@ export function rows(s) {
 function rowOf(s, i, q, ro, l, bats, where, packsOf, boxes, waits) {
   const low = +i.qty < +i.min_qty,
     id = E(i.id),
-    td = (j, v, cls) => `<td data-l="${l[j]}"${cls ? ` class="${cls}"` : ""}><span class="v">${v}</span></td>`,
+    td = (k, v, cls) => (k in l ? `<td data-l="${l[k]}"${cls ? ` class="${cls}"` : ""}><span class="v">${v}</span></td>` : ""),
     kind = i.kind == "consumable" ? "consumable" : "durable";
   // Its packs ("Carton × 24 · ₭210,000"). Tapping one changes it: the owner
   // any, staff only one with no price yet. "× ?" is a box not counted yet.
@@ -162,7 +169,7 @@ function rowOf(s, i, q, ro, l, bats, where, packsOf, boxes, waits) {
           : "",
     detail =
       B.length > 1
-        ? `<tr class="bd${open ? " open" : ""}" data-for="${id}"><td colspan="9"><div class="bdw"><div class="bl">${B.map(
+        ? `<tr class="bd${open ? " open" : ""}" data-for="${id}"><td colspan="${Object.keys(l).length + 1}"><div class="bdw"><div class="bl">${B.map(
             (l) =>
               `<div class="br ${cls(l)}"><span>${when(l)}${blockTag(l)}</span><span>${batchNo(l)}</span><span class="q">${num(
                 l.qty,
@@ -193,20 +200,20 @@ function rowOf(s, i, q, ro, l, bats, where, packsOf, boxes, waits) {
     (i.cost_currency && i.cost_currency != "LAK" ? `<br><small class="mut">${SIGN[i.cost_currency]}${num(i.cost_orig)}</small>` : "");
   // The product's photo, if it has one, sits beside its SKU.
   return `<tr>${td(
-    0,
+    "th.sku",
     pic ? `<span class="skuph"><img class="ph" src="${E(pic)}" alt="" loading="lazy"><b>${E(i.sku)}</b></span>` : `<b>${E(i.sku)}</b>`,
     pic ? "sku hasph" : "sku",
-  )}${td(1, name, "nm")}${td(2, E(catText(i.category)))}${td(
-    3,
+  )}${td("th.name", name, "nm")}${td("th.category", E(catText(i.category)))}${td(
+    "th.qty",
     num(i.qty) + (i.unit ? " " + E(i.unit) : "") + (low ? " ⚠" : ""),
     low ? "warn" : "",
-  )}${td(4, num(i.min_qty))}${td(5, cost)}${td(
-    6,
+  )}${td("th.min", num(i.min_qty))}${td("th.cost", cost)}${td(
+    "th.price",
     fmt(i.price) +
-      (belowCost(i) ? `<br><small class="warn">⚠ ${t("inv.belowCost")}</small>` : "") +
-      (wBelowCost(i) ? `<br><small class="warn">⚠ ${t("inv.wBelowCost")}</small>` : ""),
+      (!ro && belowCost(i) ? `<br><small class="warn">⚠ ${t("inv.belowCost")}</small>` : "") +
+      (!ro && wBelowCost(i) ? `<br><small class="warn">⚠ ${t("inv.wBelowCost")}</small>` : ""),
   )}${td(
-    7,
+    "th.value",
     fmt(i.qty * i.cost),
   )}<td class="act">${ro ? "" : menu(i, id)}</td></tr>${detail}`;
 }
@@ -267,7 +274,7 @@ export default function inv(s) {
           f == "all" ? ` · ${num(s.items.length)}` : ""
         }</span></label>`,
     )
-    .join("")}</div></div><div class="card ts"><table class="rt invt"><thead><tr>${COLS.map(
+    .join("")}</div></div><div class="card ts"><table class="rt invt"><thead><tr>${cols().map(
     (k) => `<th>${t(k)}</th>`,
   ).join("")}<th></th></tr></thead><tbody id="tb">${rows(s)}</tbody></table></div>`;
 }
