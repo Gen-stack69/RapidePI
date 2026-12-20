@@ -1,5 +1,6 @@
 // First, so every module after it can make IDs (see uuid.js).
 import "./lib/uuid.js";
+import { takeLinkError } from "./lib/linkerr.js"; // before Supabase reads the address
 import "./styles.css";
 // Lao glyphs, bundled with the app rather than fetched from a CDN, so Lao still
 // renders with no internet. Only the Lao subset is pulled in: ~9 KB a weight.
@@ -120,7 +121,7 @@ const CASHIER_ACTS = new Set([
   ...["invBatches", "invMore", "quickScan", "scanView", "camOn", "camOff", "syncNow", "retryFailed"],
   // scanning goods onto the list to be checked (036), when the shop does that
   "readDate",
-  ...["switchShop", "registerTill", "signOut", "lang", "theme", "install", "top"],
+  ...["switchShop", "registerTill", "signOut", "lang", "theme", "install"],
 ]);
 const CASHIER_INPUTS = new Set(["search", "pos", "lang", "invFilter", "invSort", "scanMode", "manualScan", "scanUnit", "scanExpiry", "scanBatch", "scanParty"]);
 const allowed = (set, k) => !cashierUi() || set.has(k);
@@ -332,7 +333,7 @@ function banners(expired, lo) {
       ),
     // Only on the screens built from orders/movements; products are never capped.
     state.truncated && ["dash", "ord", "rep"].includes(view) && card(t("msg.truncated")),
-    expired && !["exp", "pos"].includes(view) && card(`${t("msg.expired", { n: expired })}${workerUi() ? "" : ` <a href="#exp">${t("msg.openExp")}</a>`}`),
+    expired && !["exp", "pos"].includes(view) && card(`${t("msg.expired", { n: expired })}${VIEWS_OK() ? "" : ` <a href="#exp">${t("msg.openExp")}</a>`}`),
     state.settings.low_alert && lo && !["auto", "pos"].includes(view) && card(tn("msg.low", lo)),
   ]
     .filter(Boolean)
@@ -559,7 +560,18 @@ async function itemForm(id, code, start = null) {
     // Quantity left as it was shown: keep the stock as it is now. A sale or
     // delivery on another till while the form was open must not be undone.
     if (id && +f.qty == shown) f.qty = state.items.find((x) => x.id == id)?.qty ?? f.qty;
+    // Lowered: taken out as Remove stock does, with a reason and the PIN (041).
+    const now = id ? +(state.items.find((x) => x.id == id)?.qty ?? 0) : 0,
+      down = id && +f.qty < now ? now - Math.max(+f.qty || 0, 0) : 0;
+    let out = null;
+    if (down) {
+      out = reasonOf(f);
+      if (out.why) return out.why;
+      const no = await pinCheck(f, "out");
+      if (no) return no;
+    }
     await store.saveItem(id, f);
+    if (down) await store.adjust(id, -down, "manual", null, out);
     // The product is saved first, so a photo that can't be sent (no
     // internet, too big) never loses what was typed.
     const saved = id || state.items.find((x) => x.sku.toLowerCase() == f.sku.trim().toLowerCase())?.id;
@@ -602,7 +614,8 @@ function itemFields(id, i, check) {
     { k: "name", label: t("f.name"), value: i.name, required: true },
     // Optional: a picture helps staff pick the right product.
     { k: "photo", label: t("f.photo"), type: "photo", value: photo, hint: t("f.photoHint") },
-    { k: "category", label: t("f.category"), value: i.category },
+    // Empty here for the default, so it is never saved back in English (catText).
+    { k: "category", label: t("f.category"), value: String(i.category ?? "").trim() == "General" ? "" : i.category },
     { k: "unit", label: t("f.unit"), value: i.unit || "", hint: t("f.unitHint") },
     {
       k: "kind",
@@ -616,6 +629,8 @@ function itemFields(id, i, check) {
     },
     { k: "barcode", label: t("f.barcode"), value: i.barcode ?? "" },
     { k: "qty", label: t("f.qty"), type: "number", value: +i.qty },
+    // Lowering the quantity takes stock out: why, and the PIN (025, 039, 041).
+    ...(id ? [{ ...reasonFields("remove")[0], label: t("f.reasonLower") }, reasonFields("remove")[1], ...pinField("out")] : []),
     {
       k: "expiry",
       label: t(id ? "f.expiryAdded" : "f.expiry"),
@@ -645,8 +660,16 @@ function itemFields(id, i, check) {
     t("btn.save"),
     "",
     check,
-    belowCost,
+    id ? (fm) => (lowerFields(fm, +i.qty), belowCost(fm)) : belowCost,
   );
+}
+
+// The reason and PIN boxes show only while the quantity typed is below the stock.
+function lowerFields(fm, shown) {
+  const low = +fm.elements.qty?.value < shown,
+    box = (k) => fm.querySelector(`[data-field="${k}"]`);
+  for (const k of ["reason", "pin"]) if (box(k)) box(k).hidden = !low;
+  if (box("reason_text")) box("reason_text").hidden = !low || fm.elements.reason?.value != "other";
 }
 
 // A bigger unit of a product: "Carton" = 24 cans, with its own barcode and price.
@@ -1865,7 +1888,6 @@ const A = {
     render(true);
   },
   install: () => installApp(),
-  top: () => scrollTo({ top: 0, behavior: "smooth" }),
   more: () => document.body.classList.toggle("more"),
 };
 
@@ -2157,12 +2179,13 @@ function showInvite(code, role, worker = false) {
   dlg.innerHTML = `<div class="qrdlg"><h3>${t(role == "cashier" ? "sys.addCashier" : worker ? "sys.addWorker" : "sys.addManager")}</h3><p class="mut">${t("invite.note", {
     shop: E(state.shop.name),
     role: E(who),
-  })}</p><p class="mt"><b class="code big">${E(code.slice(0, 4) + "-" + code.slice(4))}</b></p><input class="mt" readonly value="${E(link)}" onfocus="this.select()"><div class="row mt"><button class="b" data-act="copyInvite" data-link="${E(link)}">${t(
+  })}</p><p class="mt"><b class="code big">${E(code.slice(0, 4) + "-" + code.slice(4))}</b></p><input class="mt" readonly value="${E(link)}"><div class="row mt"><button class="b" data-act="copyInvite" data-link="${E(link)}">${t(
     "invite.copy",
   )}</button><a class="g" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${t("invite.whatsapp")}</a><button class="g" data-act="closeDlg">${t(
     "btn.close",
   )}</button></div></div>`;
   dlg.showModal();
+  dlg.querySelector("input").addEventListener("focus", (e) => e.target.select());
 }
 
 // Open another of this account's shops (Switch shop, Create another shop).
@@ -2197,10 +2220,12 @@ async function enter() {
     if (await store.openCached()) return;
     throw e;
   }
-  // Opened from an invite link: join that shop now, and open it.
+  // Opened from an invite link: join that shop now, and open it. Someone
+  // already in a shop is asked first: a link from a stranger must not move a
+  // cashier into a look-alike shop with someone else's bank QR.
   const code = store.configured && pendingJoin();
-  if (code) {
-    clearJoin();
+  if (code) clearJoin();
+  if (code && (!shops.length || confirm(t("ask.join", { code: code.slice(0, 4) + "-" + code.slice(4) })))) {
     try {
       const id = await store.joinShop(code);
       localStorage["rapidewms.lastShop." + state.user?.id] = id;
@@ -2270,7 +2295,7 @@ if (!store.configured) {
         Object.assign(scanner.scanUi, { party: "", review: false });
         worker.reset();
         await scanner.cam(false);
-        return showAuth();
+        return showAuth("in", takeLinkError() ? t("auth.linkExpired") : "");
       }
       if (state.user?.id == session.user.id && state.shop) return;
       state.user = session.user;

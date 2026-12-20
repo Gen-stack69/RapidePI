@@ -13,7 +13,7 @@
 // A backup nobody has restored is only a hope, so check it with:
 //   npm run backup:verify
 import postgres from "postgres";
-import { createWriteStream, readFileSync, readdirSync, mkdirSync, unlinkSync, existsSync, statSync } from "node:fs";
+import { createWriteStream, readFileSync, readdirSync, mkdirSync, unlinkSync, renameSync, existsSync, statSync } from "node:fs";
 import { createGzip } from "node:zlib";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
@@ -146,12 +146,25 @@ async function tableOrder(sql) {
 // ---------- run ----------
 const startedAt = new Date(),
   stamp = startedAt.toISOString().replace(/[:.]/g, "-").replace(/-\d{3}Z$/, "Z"),
-  file = join(dir, `rapide-pos-ims-${stamp}.ndjson.gz`);
+  file = join(dir, `rapide-pos-ims-${stamp}.ndjson.gz`),
+  // Written under another name and renamed once complete: a run cut short (full
+  // disk, USB stick pulled) never leaves a file the clean-up below counts as a
+  // backup, and so can never cost a good one.
+  part = file + ".part";
 
 mkdirSync(dir, { recursive: true });
 
 const gzip = createGzip({ level: 9 }),
-  out = createWriteStream(file);
+  out = createWriteStream(part);
+out.on("error", (e) => {
+  try {
+    unlinkSync(part);
+  } catch {
+    /* nothing was written */
+  }
+  die(`Backup failed, no file kept.
+${e.message}`);
+});
 gzip.pipe(out);
 const write = async (obj) => {
   if (!gzip.write(JSON.stringify(obj) + "\n")) await once(gzip, "drain");
@@ -211,7 +224,7 @@ try {
   gzip.destroy();
   out.destroy();
   try {
-    unlinkSync(file);
+    unlinkSync(part);
   } catch {
     /* nothing was written */
   }
@@ -221,6 +234,7 @@ try {
 
 gzip.end();
 await once(out, "finish");
+renameSync(part, file);
 await sql.end({ timeout: 5 });
 
 const rows = Object.values(counts).reduce((a, b) => a + b, 0),

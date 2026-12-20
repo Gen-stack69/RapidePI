@@ -136,7 +136,7 @@ const LO = {
 };
 EN["hero.waText"] = "Hello, I'm interested in RAPIDÉ POS-IMS for my shop.";
 
-const KEY = "lang"; // the app's own key (src/i18n/index.js), so the choice carries over
+const KEY = "lang"; // same name as the app's key (src/i18n/index.js); a different site, so each remembers its own
 const nodes = [...document.querySelectorAll("[data-t]")];
 // The Lao text, as written in index.html, kept so switching back restores it.
 for (const n of nodes) n.dataset.lo = n.innerHTML;
@@ -366,6 +366,7 @@ document.getElementById("lang").addEventListener("click", () => {
     localStorage.setItem(KEY, lang);
   } catch {}
   apply();
+  showTheme(); // its tooltip is in the language too
 });
 
 apply();

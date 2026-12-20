@@ -73,7 +73,7 @@ function msg() {
 const scanBar = () =>
   `<div class="wscan"><button class="g" data-act="workCam">${t("scan.camOn")}</button><button class="g" data-act="camOff">${t(
     "scan.camOff",
-  )}</button><input id="wman" autocomplete="off" placeholder="${E(t("wk.typeCode"))}"></div>`;
+  )}</button><input id="wman" autocomplete="off" placeholder="${E(t("wk.typeCode"))}" aria-label="${E(t("wk.typeCode"))}"></div>`;
 
 // A big instruction: what to scan or do next.
 const ask = (text, sub = "") => `<div class="wask">${ic("scan", 30)}<div><b>${text}</b>${sub ? `<small>${sub}</small>` : ""}</div></div>`;

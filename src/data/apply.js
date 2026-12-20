@@ -176,6 +176,10 @@ export function priceOf(db, it, { qty, pack_id = null, expiry = null }) {
   return { ...linePrice(it, qty), pack: null, base: qty };
 }
 
+/** Money as the database's exact numeric has it: 1.1 kg × ₭1,500 is 1650, not
+ * JavaScript's 1650.0000000000002 (which would refuse an exact cash payment). */
+export const exact = (n) => Math.round(n * 1e6) / 1e6;
+
 /** The VAT inside a total, as create_sale() works it out (rate in %). */
 export const vatOf = (total, rate) => (rate > 0 ? Math.round((total * rate * 100) / (100 + rate)) / 100 : 0);
 
@@ -187,8 +191,6 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
   if (!delta) fail("err.zeroQty");
   const q = +it.qty + delta;
   if (q < 0 && delta < 0 && !ctx.short) fail("err.stock", { sku: it.sku, qty: +it.qty });
-  // Out from a named place: off that place first (032's adjust_stock).
-  if (ctx.location && delta < 0) placeTake(db, it.id, ctx.location, -delta);
   const log = (type, qty, exp, batch = null) =>
     db.movements.push({
       id: uid(),
@@ -285,6 +287,9 @@ export function stockMove(db, ctx, itemId, delta, note, expiry = null, saleId = 
     if (left) log("out", left, null);
     drop(db.lots, (l) => l.qty <= 0);
     drop(U(db), (l) => l.qty <= 0);
+    // Out from a named place (032's adjust_stock), once the batch checks above
+    // have passed: a refused move leaves the place as it was.
+    if (ctx.location) placeTake(db, it.id, ctx.location, -delta);
   }
   // Received at a cost (026): the product's cost becomes the average. The
   // usual cost again changes nothing, so a cost typed in baht stays so.
@@ -412,7 +417,7 @@ export function sale(
       qty: base,
       unit_price: (qty * price) / base,
       wholesale: ws,
-      line_total: qty * price,
+      line_total: exact(qty * price),
       pack_id: pack?.id ?? null,
       pack_name: pack?.name ?? null,
       pack_size: pack ? +pack.size : null,
@@ -420,15 +425,15 @@ export function sale(
       expiry,
       created_at: s.created_at,
     });
-    sub += qty * price;
+    sub = exact(sub + qty * price);
   }
   discount = +discount || 0;
   if (discount < 0 || discount > sub) fail("err.discount");
-  const total = sub - discount;
+  const total = exact(sub - discount);
   paid = method == "cash" ? +paid || 0 : total;
   if (paid < total) fail("err.cashShort");
   const rate = +(db.settings[ctx.shopId]?.vat_rate ?? 0) || 0;
-  Object.assign(s, { subtotal: sub, discount, total, paid, change_due: paid - total, vat_rate: rate, vat: vatOf(total, rate) });
+  Object.assign(s, { subtotal: sub, discount, total, paid, change_due: exact(paid - total), vat_rate: rate, vat: vatOf(total, rate) });
   db.sales.push(s);
   return s;
 }
@@ -485,7 +490,7 @@ export function importSale(db, ctx, r, receipt_no) {
       it =
         (sku && db.items.find((i) => mine(i) && lower(i.sku) == lower(sku))) ||
         (name && db.items.find((i) => mine(i) && lower(i.name) == lower(name)));
-    sub += qty * price;
+    sub = exact(sub + qty * price);
     return {
       id: uid(),
       shop_id: ctx.shopId,
@@ -496,13 +501,13 @@ export function importSale(db, ctx, r, receipt_no) {
       qty,
       unit_price: price,
       wholesale: false,
-      line_total: qty * price,
+      line_total: exact(qty * price),
       created_at: s.created_at,
     };
   });
   const discount = +(r.discount ?? 0) || 0;
   if (discount < 0 || discount > sub) bad("a discount bigger than its total");
-  const total = sub - discount,
+  const total = exact(sub - discount),
     rate = +(db.settings[ctx.shopId]?.vat_rate ?? 0) || 0;
   Object.assign(s, { subtotal: sub, discount, total, paid: total, change_due: 0, vat_rate: rate, vat: vatOf(total, rate) });
   db.sales.push(s);

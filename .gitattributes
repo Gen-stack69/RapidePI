@@ -1,0 +1,2 @@
+# Source files use CRLF on every computer (CLAUDE.md), whatever each one's git setting.
+* text=auto eol=crlf

@@ -37,6 +37,9 @@ function friendly(e) {
   const old = /expired stock: (.+?) has (\S+) in date/i.exec(m);
   if (old) return err("err.expiredSale", { name: state.items.find((i) => i.sku == old[1])?.name || old[1], n: old[2] });
   if (/a reason is needed|unknown reason/i.test(m)) return err("err.needReason");
+  // 041
+  const unknownPrice = /offline price not known: (.+)$/im.exec(m);
+  if (unknownPrice) return err("err.offlinePrice", { name: state.items.find((i) => i.sku == unknownPrice[1])?.name || unknownPrice[1] });
   if (/packs_count_before_price/i.test(m)) return err("err.packCountFirst");
   if (/a pack holds more than 1/i.test(m)) return err("err.packSize");
   // 032: places
@@ -88,6 +91,11 @@ function friendly(e) {
   if (/lot not found/i.test(m)) return err("err.lotNotFound");
   // Chrome, Safari and Firefox word a lost connection differently.
   if (/failed to fetch|load failed|network/i.test(m)) return err("err.offline");
+  // The server busy for a moment (deadlock, a 502/503 page): not a
+  // "no", so queued work stays queued and is sent again (isNet). A statement
+  // timeout is not: the same work would time out again and hold up the queue.
+  if (/^(40001|40P01|08|53|57P)/.test(e?.code || "") || /bad gateway|service unavailable|gateway time-?out|upstream|<html/i.test(m))
+    return err("err.busy");
   if (/unknown till/i.test(m)) return err("err.till");
   const full = /till limit reached: (\d+) of (\d+)/i.exec(m);
   if (full) return err("err.tillFull", { max: full[2] });
@@ -133,19 +141,24 @@ export async function openShop(m) {
   // This device's copy, if recent: the shop opens from it at once, and only
   // what changed since is downloaded (022). Otherwise the whole shop.
   const snap = await loadCopy(state.shop.id);
-  if (snap?.cursor && snap.role == m.role && Date.now() - new Date(snap.savedAt) < 7 * 864e5) {
-    server = snap;
-    sentSince = [];
-    state.savedAt = snap.savedAt;
-    localStorage["rapidewms.lastShop." + state.user.id] = state.shop.id;
-    await rebuild();
-    await Promise.all([loadPeople(), loadBilling()]);
-    await refresh().catch(() => reload());
-    await ensureTill();
-    signPhotos();
-  } else await reload();
-  watch();
-  if (state.pending) sync().catch(() => {});
+  try {
+    if (snap?.cursor && snap.role == m.role && Date.now() - new Date(snap.savedAt) < 7 * 864e5) {
+      server = snap;
+      sentSince = [];
+      state.savedAt = snap.savedAt;
+      localStorage["rapidewms.lastShop." + state.user.id] = state.shop.id;
+      await rebuild();
+      await Promise.all([loadPeople(), loadBilling()]);
+      await refresh().catch(() => reload());
+      await ensureTill();
+      signPhotos();
+    } else await reload();
+  } finally {
+    // Even when the network dropped halfway: live updates catch the shop up
+    // (the first SUBSCRIBED refreshes), and queued work is sent.
+    watch();
+    if (state.pending) sync().catch(() => {});
+  }
 }
 
 // What the copy on the device is made of; a copy from an older app version
@@ -193,7 +206,7 @@ let channel = null,
 function watch() {
   if (channel) sb.removeChannel(channel);
   const filter = `shop_id=eq.${state.shop.id}`;
-  let down = false;
+  let down = true; // so the first SUBSCRIBED catches up on changes made while connecting
   channel = sb.channel("shop-" + state.shop.id);
   for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers", "returns", "deliveries_waiting"])
     channel.on("postgres_changes", { event: "*", schema: "public", table, filter }, () => {
@@ -210,7 +223,7 @@ function watch() {
 // ---------- only what changed (022) ----------
 // The rows changed since this copy's cursor (the server's clock when it was
 // taken), merged in. Falls back to the whole shop when the copy has no
-// cursor, the server lacks sync_changes, or too much changed at once.
+// cursor, or too much changed at once.
 let refreshing = null,
   again = false;
 export function refresh() {
@@ -340,7 +353,7 @@ export async function reload() {
 
 // The plans and prices, Rapide's bank QR, whether this user is a Rapide admin,
 // and (for the owner) this shop's recent payments. Kept as it was if the
-// server can't be reached, and left empty if 011 hasn't been run yet.
+// server can't be reached.
 async function loadBilling() {
   const id = state.shop.id;
   try {
@@ -552,13 +565,13 @@ export async function saveItem(id, f) {
   else itemId = (await must(sb.from("items").insert({ ...row, shop_id: state.shop.id }).select("id").single())).id;
   const qty = +f.qty || 0,
     cur = state.items.find((i) => i.id == id)?.qty ?? 0;
-  const note = id ? "edit" : "initial";
-  // Stock going up may carry an expiry date, which set_stock has no room for.
+  // Only up, with the expiry date it may carry. The form takes stock down
+  // through adjust() with a reason, as Remove stock does (041).
   if (qty > cur) {
-    await must(sb.rpc("adjust_stock", stockParams(itemId, qty - cur, note, f.expiry)));
+    await must(sb.rpc("adjust_stock", stockParams(itemId, qty - cur, id ? "edit" : "initial", f.expiry)));
     if (f.batch?.trim())
       await must(sb.rpc("set_lot_batch", { p_item: itemId, p_expiry: f.expiry || null, p_batch: f.batch.trim(), p_add: true }));
-  } else if (qty < cur) await must(sb.rpc("set_stock", { p_item: itemId, p_qty: qty, p_note: note }));
+  }
   await refresh();
 }
 
@@ -922,7 +935,7 @@ const rpc = (fn, args) => must(sb.rpc(fn, args));
 // "Try again later" rather than "the server said no": no connection, or a
 // login that expired while offline and is refreshed before the next try.
 const isNet = (e) =>
-  !navigator.onLine || e?.code == "err.offline" || /jwt|token|401|auth session/i.test(e?.message || "");
+  !navigator.onLine || e?.code == "err.offline" || e?.code == "err.busy" || /jwt|token|401|auth session/i.test(e?.message || "");
 
 // What this device did, shown on top of the server's copy: what is still
 // queued, plus what was sent since the copy was taken.

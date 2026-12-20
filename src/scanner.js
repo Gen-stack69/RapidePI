@@ -160,7 +160,8 @@ export function onScan(c, format) {
       while ($("#dlg").open) await dialogClosed();
       await handle(c, format);
     })
-    .catch(() => {})
+    // Writes report their own errors; anything else is shown, not lost.
+    .catch((e) => log(`<span class="warn">${E(errText(e))}</span>`))
     .finally(() => pending--);
   return queue;
 }

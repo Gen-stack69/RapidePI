@@ -712,6 +712,13 @@ await ok("VAT inside the total, rounded like the database", async () => {
   eq(AP.vatOf(210000, 10), 19090.91, "as test-db");
   eq(AP.vatOf(5000, 0), 0, "no VAT");
 });
+await ok("weighed goods: 1.1 kg × ₭1,500 is exactly ₭1,650, and ₭1,650 cash pays it", async () => {
+  const d = packDb();
+  d.items[0].price = 1500;
+  const s = AP.sale(d, C0, { client_id: "kg1", paid: 1650, lines: [{ item_id: "i1", qty: 1.1 }] });
+  eq(`${s.total} ${s.change_due} ${d.sale_lines[0].line_total}`, "1650 0 1650", "exact");
+  eq(AP.exact(2.3 * 1500), 3450, "2.3 kg");
+});
 await ok("an expiring-price batch sells first, at its price", async () => {
   const d = packDb();
   d.lots.find((l) => l.expiry == "2099-03-01").price = 4000;

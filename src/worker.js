@@ -306,6 +306,8 @@ function finished(key, q, it) {
 // The shelf picker: the job's shelf, or the shelf being counted.
 function setPlace(v) {
   if (workUi.job == "count") {
+    // Same rule as scanning another shelf: finish this count first.
+    if (workUi.counting && v != workUi.place && count.load(countKey()).length) return say(true, t("wk.finishCount"));
     if (v) countAt(v);
   } else workUi.place = v;
 }

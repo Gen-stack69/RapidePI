@@ -9,7 +9,7 @@ import { state, isOwner, canWrite, cashierUi } from "../data/store.js";
 import { lookupCode, status } from "../lib/expiry.js";
 import { receiptHtml, printReceipt, paper } from "../lib/receipt.js";
 import { isQr } from "../lib/camera.js";
-import { linePrice, priceOf, vatOf, saleNo, saleBatchQty, expiredQty, returnable, refundOf, returnLate, RETURN_DAYS } from "../data/apply.js";
+import { exact, blockedQty, linePrice, priceOf, vatOf, saleNo, saleBatchQty, expiredQty, returnable, refundOf, returnLate, RETURN_DAYS } from "../data/apply.js";
 import { today } from "../lib/expiry.js";
 import { describe, tillQr, qrSvg, saleRef } from "../lib/payqr.js";
 
@@ -62,6 +62,8 @@ export function showQr() {
 const st = { cart: [], discount: "", method: "cash", paid: "", cid: null, q: "" };
 
 const item = (id) => state.items.find((i) => i.id == id);
+// What can be sold: blocked batches (034) stay off the counter.
+const sellable = (it) => Math.max(+it.qty - blockedQty(state, it.id), 0);
 const keyOf = (id, pack, exp) => [id, pack || "", exp || ""].join("|");
 const packOf = (l) => (l.pack ? state.packs.find((p) => p.id == l.pack) : null);
 // The line's price as create_sale() will work it out; null when it can't be priced.
@@ -105,7 +107,7 @@ function totals() {
     const it = item(l.id);
     if (!it) continue;
     const { price: p, base } = priceLine(it, l);
-    sub += p * l.qty;
+    sub = exact(sub + p * l.qty);
     need.set(it.id, (need.get(it.id) || 0) + base);
     if (!(p > 0)) problems++;
     if (cutShort(l)) problems++;
@@ -113,7 +115,7 @@ function totals() {
   // Offline, the count on this device can be behind (another till received
   // stock): the goods are in the customer's hand, so the sale goes ahead and
   // the server flags it if the stock really wasn't there.
-  if (state.online) for (const [id, n] of need) if (n > +item(id).qty) problems++;
+  if (state.online) for (const [id, n] of need) if (n > sellable(item(id))) problems++;
   // Expired units stay off the counter unless the shop allows them. Dates
   // don't depend on the server, so this holds offline too.
   if (!sellExpired()) for (const [id, n] of need) if (needsExpired(item(id), n, st.cart)) problems++;
@@ -124,9 +126,9 @@ function totals() {
     discBad = !Number.isInteger(d) || d < 0 || d > sub;
   if (discBad) problems++;
   const discount = discBad ? 0 : d,
-    total = sub - discount,
+    total = exact(sub - discount),
     paid = st.method == "cash" ? +st.paid || 0 : total;
-  return { sub, discount, discBad, total, paid, change: paid - total, problems, need };
+  return { sub, discount, discBad, total, paid, change: exact(paid - total), problems, need };
 }
 
 const changed = () => {
@@ -247,7 +249,7 @@ function typedQty(el) {
     st.cid = null;
   }
   const lt = el.closest("tr")?.querySelector(".lt");
-  if (lt) lt.textContent = fmt(priceLine(it, l).price * l.qty);
+  if (lt) lt.textContent = fmt(exact(priceLine(it, l).price * l.qty));
   refresh();
 }
 
@@ -479,7 +481,7 @@ function cartHtml(need) {
                 l.exp ? t("pos.cutOff") : t("pos.cutOn", { p: fmt(cut.price), n: num(cut.qty) })
               }</button>`
             : "",
-          (need.get(it.id) || 0) > +it.qty ? `<span class="bad">${t("pos.onlyN", { n: num(it.qty) })}</span>` : "",
+          (need.get(it.id) || 0) > sellable(it) ? `<span class="bad">${t("pos.onlyN", { n: num(sellable(it)) })}</span>` : "",
           price > 0 ? "" : `<span class="bad">${t("pos.noPrice")}</span>`,
           // 025: only expired units left for this line: blocked (or, when the
           // shop allows it, said plainly); else a reminder to write them off.

@@ -30,6 +30,10 @@ export function setPaper(p) {
 }
 
 // returns: the sale's customer returns (035), shown under the total.
+// A product sold on several lines (a carton and loose units) lists its
+// batches once, under its last line.
+const last = (l, i, all) => !all.slice(i + 1).some((x) => x.item_id == l.item_id);
+
 export function receiptHtml(shop, sale, lines, batches = new Map(), returns = []) {
   const row = (a, b, cls = "") => `<tr class="${cls}"><td>${a}</td><td>${b}</td></tr>`;
   return `<div class="receipt p${paper()}"><h4>${E(shop.name)}</h4><p class="c">${t("rc.no", { n: saleNo(sale) })}<br>${dt(
@@ -38,7 +42,7 @@ export function receiptHtml(shop, sale, lines, batches = new Map(), returns = []
     sale.status == "void" ? `<p class="c void">${t("rc.void")}</p>` : ""
   }<table>${lines
     .map(
-      (l) =>
+      (l, i, all) =>
         `<tr><td colspan="2">${E(l.name)}</td></tr>${row(
           // A pack line: "2 × Carton (24) × ₭210,000"; a line at an expiring price is marked.
           l.pack_qty
@@ -48,7 +52,7 @@ export function receiptHtml(shop, sale, lines, batches = new Map(), returns = []
               }`,
           fmt(l.line_total),
           "sub",
-        )}${batchText(batches.get(l.item_id)) ? `<tr class="sub"><td colspan="2"><small>${t("rc.batch", { b: E(batchText(batches.get(l.item_id))) })}</small></td></tr>` : ""}`,
+        )}${last(l, i, all) && batchText(batches.get(l.item_id)) ? `<tr class="sub"><td colspan="2"><small>${t("rc.batch", { b: E(batchText(batches.get(l.item_id))) })}</small></td></tr>` : ""}`,
     )
     .join("")}</table><table class="sum">${row(t("pos.subtotal"), fmt(sale.subtotal))}${
     +sale.discount ? row(t("pos.discount"), "−" + fmt(sale.discount)) : ""

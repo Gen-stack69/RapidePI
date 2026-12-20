@@ -2531,5 +2531,61 @@ await ok("an approved delivery still adds stock (it calls adjust_stock inside)",
 });
 await ok("a count still works", async () => eq(+(await one(R1, "select set_stock($1, 7) q", [lItem])).q, 7, "qty"));
 
+console.log("\nReview fixes (041)");
+await applyMigration(db, "041_review_fixes.sql");
+await denied("set_stock is closed: lowering stock needs a reason (adjust_stock)", () => as(R1, "select set_stock($1, 5)", [lItem]));
+await denied("a manager can't use set_stock either", () => as(R3, "select set_stock($1, 5)", [lItem]));
+const itemCost = async (id) => +(await one(R1, "select cost from items where id = $1", [id])).cost;
+await ok("a manager approves the owner's costed delivery: stock in, cost averaged", async () => {
+  const before = await stockOf(wItem),
+    c0 = await itemCost(wItem);
+  await hold(R1, "r41-hold-0001", 5, { cost: c0 + 1000, batch: null, expiry: "2099-06-01" });
+  await approve(R3, "r41-hold-0001", 5);
+  eq(await stockOf(wItem), before + 5, "stock");
+  if (!((await itemCost(wItem)) > c0)) throw new Error("cost not averaged in");
+});
+await ok("a manager's own cost is dropped: stock in, cost unchanged", async () => {
+  const before = await stockOf(wItem),
+    c0 = await itemCost(wItem);
+  await hold(R3, "r41-hold-0002", 4, { cost: 1, batch: null, expiry: "2099-06-01" });
+  await approve(R3, "r41-hold-0002", 4);
+  eq(await stockOf(wItem), before + 4, "stock");
+  eq(await itemCost(wItem), c0, "cost");
+});
+await rejects("a manager still can't receive at a cost directly", () =>
+  as(R3, "select adjust_stock($1, 1::numeric, 'scan', null::date, 'r41-0003', null::timestamptz, false, null::text, null::text, 500::numeric, null::text, null::numeric, null::numeric, ''::text, null::uuid)", [wItem]));
+{
+  const tea = (await one(R1, "insert into items (shop_id, sku, name, price) values ($1, 'TEA-41', 'Tea', 8000) returning id", [shopR])).id;
+  const offR = (cid, price, no) =>
+    one(R2, "select create_sale($1, $2, $3::jsonb, 0, 'cash', 1e9, $4::timestamptz, $5, $6, true) id", [
+      shopR, cid, JSON.stringify([{ item_id: tea, qty: 1, price }]), new Date(Date.now() - 5 * 60e3).toISOString(), tillR, no,
+    ]);
+  await rejects("an offline sale at a made-up price (1 kip) is refused", () => offR("r41-off-0001", 1, 9001));
+  await ok("an offline sale at the price it has now goes through", () => offR("r41-off-0002", 8000, 9002));
+  await ok("after a price change, an offline sale at the old price still goes through, flagged", async () => {
+    await as(R1, "update items set price = 9000 where id = $1", [tea]);
+    const s = await offR("r41-off-0003", 8000, 9003);
+    const f = (await one(R1, "select flags from sales where id = $1", [s.id])).flags;
+    if (!f.includes("price_changed")) throw new Error("not flagged: " + f);
+  });
+  await rejects("a price it never had is still refused after the change", () => offR("r41-off-0004", 8500, 9004));
+  await denied("nobody reads the price history", () => as(R2, "select * from price_history"));
+  await ok("a product with a pack and a priced batch can still be deleted", async () => {
+    const x = (await one(R1, "insert into items (shop_id, sku, name, price) values ($1, 'DEL-41', 'Gone', 5000) returning id", [shopR])).id;
+    await as(R1, "insert into packs (shop_id, item_id, name, size, price) values ($1, $2, 'Box', 6, 27000)", [shopR, x]);
+    await as(R1, "select adjust_stock($1, 2::numeric, 'in', '2099-02-01'::date, 'r41-del-0001', null::timestamptz, false, null::text, null::text, null::numeric, null::text, null::numeric, null::numeric, ''::text, null::uuid)", [x]);
+    await db.query("update lots set price = 4000 where item_id = $1", [x]); // as the expiring-price function would
+    await as(R1, "delete from items where id = $1", [x]);
+    eq((await one(R1, "select count(*)::int n from items where id = $1", [x])).n, 0, "deleted");
+  });
+  await ok("a whole shop with packs can still be erased", async () => {
+    const s = (await one(R1, "select create_shop('Shop 41') id")).id;
+    const x = (await one(R1, "insert into items (shop_id, sku, name, price) values ($1, 'E-41', 'Erase me', 5000) returning id", [s])).id;
+    await as(R1, "insert into packs (shop_id, item_id, name, size, price) values ($1, $2, 'Box', 6, 27000)", [s, x]);
+    await db.query("delete from shops where id = $1", [s]);
+    eq((await db.query("select count(*)::int n from shops where id = $1", [s])).rows[0].n, 0, "erased");
+  });
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

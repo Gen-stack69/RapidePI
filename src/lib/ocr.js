@@ -89,12 +89,16 @@ export async function readExpiry(file, onStage = () => {}) {
   const w = await worker(),
     img = await createImageBitmap(file);
   let text = "";
-  for (const t of TRIES) {
-    onStage("read");
-    const { data } = await w.recognize(await prepare(img, t));
-    text = data.text;
-    const expiry = parseExpiry(text);
-    if (expiry) return { expiry, text };
+  try {
+    for (const t of TRIES) {
+      onStage("read");
+      const { data } = await w.recognize(await prepare(img, t));
+      text = data.text;
+      const expiry = parseExpiry(text);
+      if (expiry) return { expiry, text };
+    }
+    return { expiry: null, text };
+  } finally {
+    img.close(); // a 12 MP photo, freed now rather than whenever memory is collected
   }
-  return { expiry: null, text };
 }
