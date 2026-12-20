@@ -14,7 +14,6 @@ export const {
   myShops,
   createShop,
   openShop,
-  reload,
   saveItem,
   deleteItem,
   adjust,
@@ -69,7 +68,6 @@ export const {
   setLotBatch,
   setUndatedBatch,
   myPin,
-  loadMyPin,
   setMyPin,
   resetPin,
 } = B;

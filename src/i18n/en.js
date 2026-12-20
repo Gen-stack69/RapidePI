@@ -327,6 +327,7 @@ export default {
   "err.noPerm": "You don't have permission to do that",
   "err.orderDone": "This order is already completed",
   "err.offline": "No internet connection. Try again when you're back online.",
+  "err.busy": "The server is busy. Try again in a moment.",
   "err.itemNotFound": "Product not found",
   "err.orderNotFound": "Order not found",
   "err.zeroQty": "Quantity must not be zero",

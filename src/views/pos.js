@@ -9,7 +9,7 @@ import { state, isOwner, canWrite, cashierUi } from "../data/store.js";
 import { lookupCode, status } from "../lib/expiry.js";
 import { receiptHtml, printReceipt, paper } from "../lib/receipt.js";
 import { isQr } from "../lib/camera.js";
-import { linePrice, priceOf, vatOf, saleNo, saleBatchQty, expiredQty, returnable, refundOf, returnLate, RETURN_DAYS } from "../data/apply.js";
+import { exact, linePrice, priceOf, vatOf, saleNo, saleBatchQty, expiredQty, returnable, refundOf, returnLate, RETURN_DAYS } from "../data/apply.js";
 import { today } from "../lib/expiry.js";
 import { describe, tillQr, qrSvg, saleRef } from "../lib/payqr.js";
 
@@ -105,7 +105,7 @@ function totals() {
     const it = item(l.id);
     if (!it) continue;
     const { price: p, base } = priceLine(it, l);
-    sub += p * l.qty;
+    sub = exact(sub + p * l.qty);
     need.set(it.id, (need.get(it.id) || 0) + base);
     if (!(p > 0)) problems++;
     if (cutShort(l)) problems++;
@@ -124,9 +124,9 @@ function totals() {
     discBad = !Number.isInteger(d) || d < 0 || d > sub;
   if (discBad) problems++;
   const discount = discBad ? 0 : d,
-    total = sub - discount,
+    total = exact(sub - discount),
     paid = st.method == "cash" ? +st.paid || 0 : total;
-  return { sub, discount, discBad, total, paid, change: paid - total, problems, need };
+  return { sub, discount, discBad, total, paid, change: exact(paid - total), problems, need };
 }
 
 const changed = () => {
@@ -247,7 +247,7 @@ function typedQty(el) {
     st.cid = null;
   }
   const lt = el.closest("tr")?.querySelector(".lt");
-  if (lt) lt.textContent = fmt(priceLine(it, l).price * l.qty);
+  if (lt) lt.textContent = fmt(exact(priceLine(it, l).price * l.qty));
   refresh();
 }
 

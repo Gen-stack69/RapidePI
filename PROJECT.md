@@ -65,7 +65,7 @@ The Supabase keys for these are build variables in the Cloudflare dashboard, nev
 
 The app picks its backend automatically in `src/data/store.js`:
 
-| | Local demo mode (GitHub Pages demo, `.env` without keys) | Supabase mode (the workers.dev sites) |
+| | Local demo mode (GitHub Pages demo, `.env` without keys) | Supabase mode (the rapideims.com sites) |
 |---|---|---|
 | Turned on when | `.env` has no Supabase keys | `.env` has `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` |
 | Accounts | None, straight into the app | Email + password sign up / sign in, with password reset by email |
@@ -297,7 +297,7 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 |---|---|---|
 | Backend | Supabase (Postgres, Auth, RLS, Realtime) | Real per-shop isolation; free tier to start |
 | Frontend | Vanilla JS + Vite | Reuses the original code; no framework rewrite |
-| Hosting | Cloudflare Workers (workers.dev) | Free, HTTPS (needed for the camera); Pages was dropped because Lao Telecom blocks `*.pages.dev` |
+| Hosting | Cloudflare Workers (rapideims.com) | Free, HTTPS (needed for the camera); Pages was dropped because Lao Telecom blocks `*.pages.dev` |
 | Billing | Bank QR transfer + screenshot, approved by a Rapide admin in the app | Stripe/PayPal don't pay out to Lao merchants |
 | Plans (price to validate) | 14-day trial, then Plus (1 device) 350,000, Pro (4) 450,000 or Max (10) 500,000 ₭/month (038) | Test in customer interviews |
 | Language | Lao + English (done) | Main advantage over foreign apps |

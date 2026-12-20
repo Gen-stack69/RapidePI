@@ -120,7 +120,7 @@ const CASHIER_ACTS = new Set([
   ...["invBatches", "invMore", "quickScan", "scanView", "camOn", "camOff", "syncNow", "retryFailed"],
   // scanning goods onto the list to be checked (036), when the shop does that
   "readDate",
-  ...["switchShop", "registerTill", "signOut", "lang", "theme", "install", "top"],
+  ...["switchShop", "registerTill", "signOut", "lang", "theme", "install"],
 ]);
 const CASHIER_INPUTS = new Set(["search", "pos", "lang", "invFilter", "invSort", "scanMode", "manualScan", "scanUnit", "scanExpiry", "scanBatch", "scanParty"]);
 const allowed = (set, k) => !cashierUi() || set.has(k);
@@ -332,7 +332,7 @@ function banners(expired, lo) {
       ),
     // Only on the screens built from orders/movements; products are never capped.
     state.truncated && ["dash", "ord", "rep"].includes(view) && card(t("msg.truncated")),
-    expired && !["exp", "pos"].includes(view) && card(`${t("msg.expired", { n: expired })}${workerUi() ? "" : ` <a href="#exp">${t("msg.openExp")}</a>`}`),
+    expired && !["exp", "pos"].includes(view) && card(`${t("msg.expired", { n: expired })}${VIEWS_OK() ? "" : ` <a href="#exp">${t("msg.openExp")}</a>`}`),
     state.settings.low_alert && lo && !["auto", "pos"].includes(view) && card(tn("msg.low", lo)),
   ]
     .filter(Boolean)
@@ -1865,7 +1865,6 @@ const A = {
     render(true);
   },
   install: () => installApp(),
-  top: () => scrollTo({ top: 0, behavior: "smooth" }),
   more: () => document.body.classList.toggle("more"),
 };
 
@@ -2157,12 +2156,13 @@ function showInvite(code, role, worker = false) {
   dlg.innerHTML = `<div class="qrdlg"><h3>${t(role == "cashier" ? "sys.addCashier" : worker ? "sys.addWorker" : "sys.addManager")}</h3><p class="mut">${t("invite.note", {
     shop: E(state.shop.name),
     role: E(who),
-  })}</p><p class="mt"><b class="code big">${E(code.slice(0, 4) + "-" + code.slice(4))}</b></p><input class="mt" readonly value="${E(link)}" onfocus="this.select()"><div class="row mt"><button class="b" data-act="copyInvite" data-link="${E(link)}">${t(
+  })}</p><p class="mt"><b class="code big">${E(code.slice(0, 4) + "-" + code.slice(4))}</b></p><input class="mt" readonly value="${E(link)}"><div class="row mt"><button class="b" data-act="copyInvite" data-link="${E(link)}">${t(
     "invite.copy",
   )}</button><a class="g" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${t("invite.whatsapp")}</a><button class="g" data-act="closeDlg">${t(
     "btn.close",
   )}</button></div></div>`;
   dlg.showModal();
+  dlg.querySelector("input").addEventListener("focus", (e) => e.target.select());
 }
 
 // Open another of this account's shops (Switch shop, Create another shop).

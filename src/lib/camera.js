@@ -99,6 +99,9 @@ export async function turned(det, src, deg) {
 }
 
 let cur = null; // { stream, video, overlay, running, timer }
+// Bumped by every start and stop: a camera that opens after a stop (the
+// permission prompt took a while, or the screen changed) is closed at once.
+let gen = 0;
 
 export const active = () => !!cur;
 
@@ -115,6 +118,7 @@ export const active = () => !!cur;
  */
 export async function start(host, onCode, { single = false, quiet = false } = {}) {
   await stop();
+  const my = gen;
   host.innerHTML = `<div class="cam${single ? " cam--single" : ""}"><video playsinline muted></video><canvas></canvas>${
     single ? `<div class="camhint" aria-live="polite"></div>` : ""
   }<button type="button" class="g torch" hidden>🔦</button></div>`;
@@ -133,6 +137,7 @@ export async function start(host, onCode, { single = false, quiet = false } = {}
     audio: false,
     video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
   });
+  if (my != gen) return stream.getTracks().forEach((t) => t.stop());
   const me = (cur = { stream, video, overlay, running: true, timer: 0 });
   video.srcObject = stream;
   await video.play();
@@ -198,6 +203,7 @@ export async function start(host, onCode, { single = false, quiet = false } = {}
 }
 
 export async function stop() {
+  gen++;
   const c = cur;
   cur = null;
   if (!c) return;

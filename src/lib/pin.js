@@ -89,5 +89,3 @@ export async function tryPin(box, rec, pin, now = Date.now()) {
 }
 /** Wrong tries left before the lock. */
 export const triesLeft = (box) => TRIES - +(box.get("tries") || 0);
-/** Forget a remembered PIN (signing out, a new PIN). */
-export const forget = (box) => box.set("okUntil", 0);

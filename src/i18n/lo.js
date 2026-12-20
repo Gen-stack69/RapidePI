@@ -239,7 +239,7 @@ export default {
   "scan.camOn": "📷 ເປີດກ້ອງ",
   "scan.camOff": "■ ປິດກ້ອງ",
   "scan.manual": "ຫຼືພິມ / ໃຊ້ເຄື່ອງສະແກນ USB ຫຼື Bluetooth ແລ້ວກົດ Enter",
-  "scan.blocked": "ກ້ອງຖືກປິດ. ອະນຸຍາດໃຫ້ໃຊ້ກ້ອງສຳລັບເວັບນີ້ໃນການຕັ້ງຄ່າ browser.",
+  "scan.blocked": "ກ້ອງຖືກປິດ. ອະນຸຍາດໃຫ້ໃຊ້ກ້ອງສຳລັບເວັບນີ້ໃນການຕັ້ງຄ່າບຣາວເຊີ.",
   "scan.unknown": "ບໍ່ຮູ້ຈັກລະຫັດ {code}",
   "scan.addNew": "ເພີ່ມເປັນສິນຄ້າໃໝ່",
   "scan.inStock": "{name} ({sku}) → ຄົງເຫຼືອ {qty}",
@@ -318,8 +318,8 @@ export default {
   "auth.staffLater": "ທ່ານຈະເປັນເຈົ້າຂອງຮ້ານ ແລະ ເພີ່ມພະນັກງານຂາຍພາຍຫຼັງໄດ້.",
   "auth.shopName": "ຊື່ຮ້ານ",
   "auth.startTrial": "ເລີ່ມທົດລອງໃຊ້ຟຣີ",
-  "auth.localNote": "ໂໝດທົດລອງ: ຂໍ້ມູນເກັບໄວ້ໃນ browser ນີ້.",
-  "auth.localUser": "ທົດລອງໃນເຄື່ອງ (browser ນີ້ເທົ່ານັ້ນ)",
+  "auth.localNote": "ໂໝດທົດລອງ: ຂໍ້ມູນເກັບໄວ້ໃນບຣາວເຊີນີ້.",
+  "auth.localUser": "ທົດລອງໃນເຄື່ອງ (ບຣາວເຊີນີ້ເທົ່ານັ້ນ)",
 
   // ---------- errors ----------
   "err.stock": "ສິນຄ້າບໍ່ພໍ: {sku} ມີ {qty}",
@@ -328,6 +328,7 @@ export default {
   "err.noPerm": "ທ່ານບໍ່ມີສິດເຮັດສິ່ງນີ້",
   "err.orderDone": "ໃບສັ່ງນີ້ສຳເລັດແລ້ວ",
   "err.offline": "ບໍ່ມີອິນເຕີເນັດ. ລອງໃໝ່ເມື່ອເຊື່ອມຕໍ່ໄດ້.",
+  "err.busy": "ເຊີບເວີບໍ່ຫວ່າງ. ລອງໃໝ່ອີກຈັກໜ້ອຍ.",
   "err.itemNotFound": "ບໍ່ພົບສິນຄ້າ",
   "err.orderNotFound": "ບໍ່ພົບໃບສັ່ງ",
   "err.zeroQty": "ຈຳນວນຕ້ອງບໍ່ເປັນ 0",
