@@ -18,8 +18,7 @@ export default defineConfig(({ mode }) => ({
     // the scanner and export chunks, which are loaded on demand and would
     // otherwise need the network the first time they are used. It deliberately
     // does NOT cache Supabase responses: stale stock is worse than no stock.
-    // Until the offline write queue exists, the app opens offline but still
-    // needs the network to load or save a shop's real data.
+    // Shop data offline comes from the app's own copy and queue (src/data/cache.js, queue.js).
     VitePWA({
       registerType: "autoUpdate",
       // src/main.js registers the service worker itself.

@@ -48,9 +48,14 @@ function makeDetector() {
 /** Read every barcode in a still image (a photo, a canvas, an ImageBitmap). */
 export async function detectImage(source) {
   const det = await makeDetector(),
-    img = source instanceof Blob ? await createImageBitmap(source) : source;
-  const found = await det.detect(img);
-  return found.length || engine.name != "zxing" ? found : turned(det, img, 45);
+    own = source instanceof Blob,
+    img = own ? await createImageBitmap(source) : source;
+  try {
+    const found = await det.detect(img);
+    return found.length || engine.name != "zxing" ? found : await turned(det, img, 45);
+  } finally {
+    if (own) img.close(); // made here from a photo: freed now
+  }
 }
 
 const sizeOf = (src) => ({ w: src.videoWidth || src.width, h: src.videoHeight || src.height });

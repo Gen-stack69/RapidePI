@@ -222,7 +222,7 @@ function watch() {
 // ---------- only what changed (022) ----------
 // The rows changed since this copy's cursor (the server's clock when it was
 // taken), merged in. Falls back to the whole shop when the copy has no
-// cursor, the server lacks sync_changes, or too much changed at once.
+// cursor, or too much changed at once.
 let refreshing = null,
   again = false;
 export function refresh() {
@@ -352,7 +352,7 @@ export async function reload() {
 
 // The plans and prices, Rapide's bank QR, whether this user is a Rapide admin,
 // and (for the owner) this shop's recent payments. Kept as it was if the
-// server can't be reached, and left empty if 011 hasn't been run yet.
+// server can't be reached.
 async function loadBilling() {
   const id = state.shop.id;
   try {
