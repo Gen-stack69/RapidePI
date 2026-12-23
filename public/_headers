@@ -2,7 +2,6 @@
 # assets read this file from dist/). Why each outside address is allowed:
 #   *.supabase.co      the database, sign-in, Realtime and product photos
 #   open.er-api.com    the internet exchange rate, when the shop has none (src/lib/rates.js)
-#   cdn.jsdelivr.net   the date reader, tesseract.js (src/lib/ocr.js)
 #   wasm-unsafe-eval   the barcode reader and the date reader run WebAssembly
 #   style unsafe-inline   screens use style="..." attributes; scripts stay locked down
 # HSTS without includeSubDomains/preload for now, so a mistake is easy to undo.
@@ -12,4 +11,4 @@
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://open.er-api.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https://*.supabase.co; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; media-src 'self' data: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://open.er-api.com; img-src 'self' data: blob: https://*.supabase.co; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; media-src 'self' data: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
