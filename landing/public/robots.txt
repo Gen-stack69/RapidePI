@@ -1,0 +1,6 @@
+# Search engines may read the whole landing page. The app (app.rapideims.com)
+# keeps itself out of results with a noindex tag in its own index.html.
+User-agent: *
+Allow: /
+
+Sitemap: https://rapideims.com/sitemap.xml
