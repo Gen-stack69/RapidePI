@@ -20,5 +20,10 @@
   "routes": [{ "pattern": "app.rapideims.com", "custom_domain": true }],
   "assets": {
     "directory": "./dist"
-  }
+  },
+  // Each pushed branch gets a test copy through Cloudflare's Previews: the
+  // dashboard's preview command (npx wrangler preview) needs this block, even
+  // empty. The live app (npx wrangler deploy) ignores it. Test copies use the
+  // REAL database (VITE_* build variables in the dashboard, "Previews Base").
+  "previews": {}
 }
