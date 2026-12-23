@@ -75,6 +75,11 @@ registerSW({
   },
 });
 
+// The date reader came from the jsdelivr CDN until December 2026 and is now
+// served from our own site (vite.config.js, ocrFiles). Its old copy (~7 MB) sat
+// in this cache, which nothing uses any more: free the phone's space.
+globalThis.caches?.delete("rapidewms-ocr").catch(() => {});
+
 // After an update, the files an older open copy would load on demand (PDF,
 // Excel, ZIP, camera...) are no longer on the server. Load the new version
 // instead of failing; at most once a minute, so a real outage can't loop.

@@ -1,15 +1,20 @@
 // Read an expiry date off a photo of a package.
 //
 // Tesseract (an open-source text reader) runs in the browser. It downloads
-// about 6 MB the first time it is used and the service worker keeps it, so
-// later reads work offline. Printed dates on curved bottles and in dot-matrix
-// ink are hard to read, so the result is always a suggestion for a person to
-// check, never saved on its own.
+// about 7 MB from our own site (vite.config.js, ocrFiles) the first time it is
+// used and the service worker keeps it, so later reads work offline. Printed
+// dates on curved bottles and in dot-matrix ink are hard to read, so the result
+// is always a suggestion for a person to check, never saved on its own.
 import { parseExpiry } from "./expiry.js";
+
+// corePath is the folder: tesseract picks the fastest engine the phone can run.
+// workerBlobURL false: the worker loads straight from our site (no blob: copy).
+const OCR = import.meta.env.BASE_URL + "ocr/" + __OCR_VERSION__ + "/";
+const OPTIONS = { workerPath: OCR + "worker.min.js", corePath: OCR, langPath: OCR, workerBlobURL: false };
 
 let workerPromise = null;
 const worker = () =>
-  (workerPromise ||= import("tesseract.js").then(({ createWorker }) => createWorker("eng")).catch((e) => {
+  (workerPromise ||= import("tesseract.js").then(({ createWorker }) => createWorker("eng", undefined, OPTIONS)).catch((e) => {
     workerPromise = null; // let the next try download again
     throw e;
   }));

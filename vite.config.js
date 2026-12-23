@@ -1,6 +1,44 @@
 import { defineConfig } from "vite";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 import { VitePWA } from "vite-plugin-pwa";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+
+// The date reader's files (src/lib/ocr.js), served from our own site instead of
+// the jsdelivr CDN: its code then can't change under us (npm pins each file in
+// package-lock.json) and the security rules (public/_headers) allow no outside
+// script. They go to ocr/<tesseract version>/, so an upgrade gets new addresses
+// and no phone keeps an old cached copy.
+const need = createRequire(import.meta.url);
+const OCR_VERSION = need("tesseract.js/package.json").version;
+const OCR_FILES = {
+  "worker.min.js": need.resolve("tesseract.js/dist/worker.min.js"),
+  // tesseract picks one of these by what the phone can do (LSTM is its default engine)
+  ...Object.fromEntries(
+    ["", "-simd", "-relaxedsimd"].map((v) => [`tesseract-core${v}-lstm.wasm.js`, need.resolve(`tesseract.js-core/tesseract-core${v}-lstm.wasm.js`)]),
+  ),
+  "eng.traineddata.gz": need.resolve("@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz"),
+};
+function ocrFiles() {
+  const dir = `ocr/${OCR_VERSION}/`;
+  return {
+    name: "ocr-files",
+    // npm run dev / the demo: the same addresses, straight from node_modules
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const i = req.url.indexOf("/" + dir),
+          file = i >= 0 && OCR_FILES[req.url.slice(i + dir.length + 1).split("?")[0]];
+        if (!file) return next();
+        res.setHeader("Content-Type", file.endsWith(".js") ? "text/javascript" : "application/octet-stream");
+        fs.createReadStream(file).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const [name, file] of Object.entries(OCR_FILES))
+        this.emitFile({ type: "asset", fileName: dir + name, source: fs.readFileSync(file) });
+    },
+  };
+}
 
 // `npm run dev:lan` serves over HTTPS on the local network so phones can use
 // the camera (browsers only allow it on https or localhost).
@@ -9,8 +47,10 @@ import { VitePWA } from "vite-plugin-pwa";
 const CASHIER = process.env.VITE_APP_MODE == "cashier";
 
 export default defineConfig(({ mode }) => ({
+  define: { __OCR_VERSION__: JSON.stringify(OCR_VERSION) },
   plugins: [
     ...(mode == "lan" ? [basicSsl()] : []),
+    ocrFiles(),
     // Installable app: a shop gets RAPIDÉ POS-IMS in the Windows Start menu or on an
     // Android home screen, in its own window, and it opens without internet.
     //
@@ -51,6 +91,8 @@ export default defineConfig(({ mode }) => ({
         // work and has to keep going when the connection drops.
         globPatterns: ["**/*.{js,css,html,svg,woff2}", "**/assets/zxing_reader-*.wasm", "**/assets/pdf-*.ttf"],
         globIgnores: [
+          // The date reader (ocrFiles above) is cached on first use instead (below).
+          "**/ocr/**",
           // Every browser that can run this app reads woff2; the .woff copies
           // Fontsource ships beside them would be precached and never used.
           "**/*.woff",
@@ -81,12 +123,13 @@ export default defineConfig(({ mode }) => ({
             },
           },
           {
-            // The date reader's engine and English data, fetched from the CDN
-            // the first time a date is read and kept, so later reads work offline.
-            urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/(tesseract\.js|tesseract\.js-core|@tesseract\.js-data)@/,
+            // The date reader's engine and English data (ocrFiles above): about
+            // 7 MB, so not precached on every install. Kept the first time a
+            // date is read, so later reads work offline.
+            urlPattern: /\/ocr\/[^/]+\/[^/]+$/,
             handler: "CacheFirst",
             options: {
-              cacheName: "rapidewms-ocr",
+              cacheName: "rapidewms-ocr-local",
               expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 365 },
               cacheableResponse: { statuses: [0, 200] },
             },
