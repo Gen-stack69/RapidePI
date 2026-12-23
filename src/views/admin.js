@@ -8,6 +8,7 @@ import { describe, qrSvg } from "../lib/payqr.js";
 import { planName } from "./sys.js";
 
 let list = null, // the last list from the server
+  errs = null, // app errors from shop devices (042)
   loading = false,
   history = false, // "Recent decisions" open: hidden until asked for, but kept as a record
   failed = "";
@@ -16,7 +17,7 @@ export async function load() {
   if (loading) return;
   loading = true;
   try {
-    list = await store.adminPayments();
+    [list, errs] = await Promise.all([store.adminPayments(), store.adminErrors()]);
     failed = "";
   } catch (e) {
     failed = e.message || String(e);
@@ -60,6 +61,17 @@ function row(p) {
   }</td></tr>`;
 }
 
+// One error from a shop's device. Everything in it came from a device: escape all of it.
+function errRow(e) {
+  return `<tr><td data-l="${E(t("adm.errWhen"))}">${when(e.last_at)}${
+    e.times > 1 ? `<br><span class="tag">${E(t("adm.errTimes", { n: e.times }))}</span>` : ""
+  }</td><td data-l="${E(t("adm.shop"))}"><b>${E(e.shop_name || "–")}</b><br><span class="mut">${E(e.user_email || "")}</span></td><td data-l="${E(
+    t("adm.errWhere"),
+  )}">${E(e.screen || "–")}<br><span class="mut">${E(t("adm.errVersion", { v: e.version || "?" }))}</span></td><td><details><summary>${E(
+    e.message,
+  )}</summary><pre class="mut">${E(e.stack || "")}\n${E(e.browser || "")}</pre></details></td></tr>`;
+}
+
 export default function admin(s) {
   if (!s.billing?.admin) return `<div class="card warn">${t("adm.only")}</div>`;
   if (list == null && !failed) setTimeout(load);
@@ -86,6 +98,14 @@ export default function admin(s) {
       : done.length
         ? `<table class="mt"><tbody>${done.map(row).join("")}</tbody></table>`
         : `<p class="mut mt">${t("adm.noneDone")}</p>`
+  }</div><div class="card"><h3>${t("adm.errors", { n: (errs || []).length })}</h3><p class="mut">${t("adm.errorsNote")}</p>${
+    errs == null
+      ? failed
+        ? ""
+        : `<p class="mut mt">${t("adm.loading")}</p>`
+      : errs.length
+        ? `<table class="mt"><tbody>${errs.map(errRow).join("")}</tbody></table>`
+        : `<p class="mut mt">${t("adm.errorsNone")}</p>`
   }</div><div class="card"><h3>${t("adm.qr")}</h3><p class="mut">${t("adm.qrNote")}</p>${
     qr
       ? `<div class="payqr-set mt"><div class="payqr sm">${qrSvg(qr)}</div><div><p>${

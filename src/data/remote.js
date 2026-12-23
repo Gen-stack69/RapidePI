@@ -401,6 +401,21 @@ export const cancelPayment = async (id) => afterPay(await rpc("cancel_payment", 
 
 // Rapide admins only; the server refuses everyone else.
 export const adminPayments = () => rpc("admin_payments", { p_limit: 200 });
+export const adminErrors = () => rpc("admin_errors", { p_limit: 200 });
+
+// An error on this device (src/lib/errors.js, 042). Only when signed in: the
+// server takes reports from signed-in users only.
+export const reportError = (r) =>
+  state.user
+    ? rpc("report_error", {
+        p_shop: r.shop || null,
+        p_version: r.version,
+        p_screen: r.screen,
+        p_message: r.message,
+        p_stack: r.stack,
+        p_browser: r.browser,
+      })
+    : Promise.resolve();
 export const approvePayment = (id, note) => rpc("approve_payment", { p_id: id, p_note: note || null });
 export const rejectPayment = (id, note) => rpc("reject_payment", { p_id: id, p_note: note || null });
 export async function setBillingQr(qr) {

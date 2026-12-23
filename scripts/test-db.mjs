@@ -2587,5 +2587,47 @@ await rejects("a manager still can't receive at a cost directly", () =>
   });
 }
 
+console.log("\nError reports (042)");
+await applyMigration(db, "042_client_errors.sql");
+{
+  const report = (user, shop, msg) =>
+    as(user, "select report_error($1, 'v1', '#pos', $2, 'at x (index.js:1)', 'test browser')", [shop, msg]);
+  const rowsOf = (msg) => db.query("select shop_id, times from client_errors where message = $1", [msg]).then((r) => r.rows);
+  await ok("a member's error is stored with their shop", async () => {
+    await report(B, shopB, "e42 boom");
+    const r = await rowsOf("e42 boom");
+    eq(r.length, 1, "rows");
+    eq(r[0].shop_id, shopB, "shop");
+  });
+  await ok("an error naming a shop they aren't in is stored with no shop", async () => {
+    await report(B, shopA, "e42 other shop");
+    eq((await rowsOf("e42 other shop"))[0].shop_id, null, "shop");
+  });
+  await ok("the same message again adds to the count, no new row", async () => {
+    await report(B, shopB, "e42 boom");
+    const r = await rowsOf("e42 boom");
+    eq(r.length, 1, "rows");
+    eq(r[0].times, 2, "times");
+  });
+  await ok("after 50 new messages in a day, more are ignored without an error", async () => {
+    for (let i = 0; i < 60; i++) await report(B, shopB, "e42 flood " + i);
+    eq((await db.query("select count(*)::int n from client_errors where user_id = $1", [B])).rows[0].n, 50, "rows");
+  });
+  await ok("rows older than 30 days are cleared", async () => {
+    await db.query("update client_errors set at = now() - interval '40 days', last_at = now() - interval '40 days' where message = 'e42 other shop'");
+    await report(A, shopA, "e42 trigger cleanup");
+    eq((await rowsOf("e42 other shop")).length, 0, "old row");
+  });
+  await rejects("signed out, nobody can report", () => report(null, null, "e42 anon"));
+  await denied("nobody reads the table directly", () => as(B, "select * from client_errors"));
+  await denied("nobody writes the table directly", () => as(B, "insert into client_errors (message) values ('x')"));
+  await rejects("a shop owner can't list app errors", () => as(B, "select * from admin_errors()"));
+  await ok("a Rapide admin sees them, with shop and email", async () => {
+    const r = await one(Z, "select shop_name, user_email, times from admin_errors() where message = 'e42 boom'");
+    eq(r.shop_name, "Shop B", "shop");
+    eq(r.times, 2, "times");
+  });
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);

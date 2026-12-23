@@ -58,6 +58,8 @@ export const {
   claimPayment,
   cancelPayment,
   adminPayments,
+  adminErrors,
+  reportError,
   approvePayment,
   rejectPayment,
   setBillingQr,

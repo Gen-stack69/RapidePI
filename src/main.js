@@ -56,6 +56,11 @@ import { CUR, SIGN, kipPer, rateInfo } from "./lib/rates.js";
 import { registerSW } from "virtual:pwa-register";
 import { showTheme, switchTheme, setTheme } from "./lib/theme.js";
 import { ic } from "./lib/icons.js";
+import { STALE, isBug, startReporting } from "./lib/errors.js";
+
+// Errors on this device go to Rapide (042), so a crash in a shop doesn't go unnoticed.
+// The demo sends nothing (local.js).
+const reportBug = startReporting(store.reportError, () => state.shop?.id);
 
 // Registers the service worker that lets the app open with no internet. A
 // new version is looked for every 30 minutes and whenever the app comes back
@@ -73,7 +78,7 @@ registerSW({
 // After an update, the files an older open copy would load on demand (PDF,
 // Excel, ZIP, camera...) are no longer on the server. Load the new version
 // instead of failing; at most once a minute, so a real outage can't loop.
-const STALE = /dynamically imported module|Importing a module script failed|Failed to fetch dynamically/i;
+// (STALE, the error an older copy gets, is in lib/errors.js.)
 function reloadForUpdate() {
   try {
     if (Date.now() - (+sessionStorage.rpUpdateReload || 0) < 60e3) return false;
@@ -2098,6 +2103,7 @@ const run = async (fn, el) => {
     await fn(el);
   } catch (e) {
     if (!(STALE.test(errText(e)) && reloadForUpdate())) toast(errText(e), true);
+    if (isBug(e)) reportBug(e); // a mistake in the code, not a refusal: tell Rapide too
   } finally {
     if (el.tagName == "BUTTON") el.disabled = false;
   }
