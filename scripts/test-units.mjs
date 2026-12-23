@@ -2300,5 +2300,47 @@ console.log("\nHandheld scanner as a keyboard (lib/wedge.js)");
   });
 }
 
+console.log("\nError reports (errors.js)");
+{
+  const { isNoise, isBug, makeReporter } = await import("../src/lib/errors.js");
+  await ok("noise isn't reported: extensions, network drops, stale updates, ResizeObserver", () => {
+    eq(isNoise("x is not defined", "chrome-extension://abc/x.js"), true, "extension");
+    eq(isNoise("TypeError: Failed to fetch"), true, "network");
+    eq(isNoise("Failed to fetch dynamically imported module: /assets/x.js"), true, "stale");
+    eq(isNoise("ResizeObserver loop completed with undelivered notifications."), true, "resize");
+    eq(isNoise("Cannot read properties of undefined (reading 'qty')", "https://app.rapideims.com/assets/index-x.js"), false, "a real bug");
+  });
+  await ok("a bug is a code mistake, not a refusal with an i18n code", () => {
+    eq(isBug(new TypeError("Cannot read properties of null")), true, "TypeError");
+    eq(isBug(Object.assign(new Error("till limit"), { code: "err.tillLimit" })), false, "refusal");
+    eq(isBug(new Error("plain error from the server")), false, "plain Error");
+    eq(isBug(new TypeError("Failed to fetch")), false, "offline");
+  });
+  await ok("the same message is sent once per session, at most 20 in all", () => {
+    const sent = [];
+    const r = makeReporter((x) => sent.push(x.message));
+    r.report({ message: "a" });
+    r.report({ message: "a" });
+    for (let i = 0; i < 30; i++) r.report({ message: "m" + i });
+    eq(sent.filter((m) => m == "a").length, 1, "same once");
+    eq(sent.length, 20, "capped");
+  });
+  await ok("offline, up to 10 wait and go when the network is back", () => {
+    let up = false;
+    const sent = [];
+    const r = makeReporter((x) => sent.push(x.message), { online: () => up });
+    for (let i = 0; i < 12; i++) r.report({ message: "o" + i });
+    eq(sent.length, 0, "nothing while offline");
+    up = true;
+    r.flush();
+    eq(sent.length, 10, "sent after");
+  });
+  await ok("a report that fails doesn't throw", async () => {
+    const r = makeReporter(() => Promise.reject(new Error("down")));
+    r.report({ message: "x" });
+    await new Promise((res) => setTimeout(res, 0));
+  });
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll unit checks passed");
 process.exit(fails ? 1 : 0);

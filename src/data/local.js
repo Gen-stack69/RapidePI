@@ -75,6 +75,9 @@ export const claimPayment = async () => fail("err.billingDemo");
 export const cancelPayment = async () => {};
 export const proofUrl = async () => fail("err.billingDemo");
 export const adminPayments = async () => [];
+// The demo keeps its errors to itself: nothing is sent anywhere.
+export const adminErrors = async () => [];
+export const reportError = async () => {};
 export const approvePayment = async () => fail("err.billingDemo");
 export const rejectPayment = async () => fail("err.billingDemo");
 export const setBillingQr = async () => fail("err.billingDemo");
