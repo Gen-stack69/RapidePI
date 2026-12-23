@@ -80,7 +80,8 @@ Till and stock app for small shops in Laos: products, stock, barcode scanning, s
 - `wrangler.landing.jsonc`: landing page, rapideims.com + www (`npm run build:landing`)
 - The old `*.rapidewms.workers.dev` addresses stay on (`workers_dev: true`) for apps installed from them
 - `.github/workflows/pages.yml`: runs the tests and publishes the demo to GitHub Pages. If it fails with "No artifacts named github-pages", re-run it (`gh run rerun <id>`)
-- Each pushed branch gets preview links: `https://<branch>.rapidepi.pages.dev` and `https://<branch>-cashier.rapidewms.workers.dev`. They use the REAL production database
+- Each pushed branch gets preview links: `https://<branch>-rapidepi.rapidewms.workers.dev` (main app), `https://<branch>-cashier.rapidewms.workers.dev` (cashier) and `https://<branch>.rapidepi.pages.dev`. They use the REAL production database. Prefer the `workers.dev` ones: Lao Telecom blocks `pages.dev`
+- Main app previews come from Cloudflare Previews (`npx wrangler preview`, dashboard → rapidepi → Settings → Builds → "Previews Base", where its `VITE_*` build variables are). It needs the `"previews": {}` block in `wrangler.jsonc`; keep it
 
 ### Rules
 - This repo is PUBLIC. Never commit `.env`, keys, passwords or backups (`*.ndjson.gz`)
