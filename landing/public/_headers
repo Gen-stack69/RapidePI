@@ -1,0 +1,11 @@
+# Security headers for the landing page, rapideims.com (Cloudflare Workers
+# static assets read this file from dist-landing/). Everything it shows is its
+# own; style unsafe-inline is for its inline <style> block.
+# HSTS without includeSubDomains/preload for now, so a mistake is easy to undo.
+/*
+  Strict-Transport-Security: max-age=15552000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
