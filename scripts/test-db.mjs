@@ -2629,5 +2629,18 @@ await applyMigration(db, "042_client_errors.sql");
   });
 }
 
+console.log("\nPayments for the owner only (043)");
+await applyMigration(db, "043_owner_payments.sql");
+{
+  // Shop K: owner O, manager M, cashier F. B owns another shop; Z is a Rapide admin.
+  const pay = await one(O, "select id from request_payment($1, 'plus', 1)", [shopK]);
+  const seen = async (user) => (await one(user, "select count(*)::int n from payments where id = $1", [pay.id])).n;
+  await ok("the owner sees the shop's payment", async () => eq(await seen(O), 1, "owner"));
+  await ok("a manager doesn't", async () => eq(await seen(M), 0, "manager"));
+  await ok("a cashier doesn't", async () => eq(await seen(F), 0, "cashier"));
+  await ok("another shop's owner doesn't", async () => eq(await seen(B), 0, "other shop"));
+  await ok("a Rapide admin still does, to check it", async () => eq(await seen(Z), 1, "admin"));
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");
 process.exit(failures ? 1 : 0);
