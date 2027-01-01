@@ -163,7 +163,14 @@ export async function openShop(m) {
 
 // What the copy on the device is made of; a copy from an older app version
 // is downloaded again rather than trusted. 6: saved row by row (cache.js).
-const SNAP_V = 6;
+// 7: read through the *_read views (044), so a cashier's copy loses the costs
+// an older copy kept.
+const SNAP_V = 7;
+
+// The tables whose rows carry cost prices are read through their views (044),
+// which blank the costs for a cashier.
+const READ = { items: "items_read", movements: "movements_read", order_lines: "order_lines_read", deliveries_waiting: "deliveries_waiting_read" };
+const shopRows = (table, id) => sb.from(READ[table] || table).select("*", { count: "exact" }).eq("shop_id", id);
 
 // The copy on the device: a small head in "snap" (cursor, settings…) and the
 // rows in parts of a few hundred. After a change only the parts it touched are
@@ -201,19 +208,27 @@ async function loadCopy(id) {
 // Realtime: a change by another device in this shop is a cue to fetch what
 // changed (refresh), never the whole shop. After the connection drops and
 // comes back, the same call catches up on everything missed meanwhile.
+// Realtime sends each changed row whole, so a cashier doesn't ask for the
+// tables with costs (READ): the database's cost-free cue on the private topic
+// "cue:<shop>" (044) stands in for them.
 let channel = null,
   reloadTimer = null;
 function watch() {
   if (channel) sb.removeChannel(channel);
-  const filter = `shop_id=eq.${state.shop.id}`;
-  let down = true; // so the first SUBSCRIBED catches up on changes made while connecting
-  channel = sb.channel("shop-" + state.shop.id);
-  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers", "returns", "deliveries_waiting"])
-    channel.on("postgres_changes", { event: "*", schema: "public", table, filter }, () => {
-      if (table == "members") return loadPeople().then(emit, () => {});
+  const filter = `shop_id=eq.${state.shop.id}`,
+    cashier = state.role == "cashier",
+    soon = () => {
       clearTimeout(reloadTimer);
       reloadTimer = setTimeout(() => navigator.onLine && refresh().catch(() => {}), 300);
-    });
+    };
+  let down = true; // so the first SUBSCRIBED catches up on changes made while connecting
+  channel = cashier ? sb.channel("cue:" + state.shop.id, { config: { private: true } }) : sb.channel("shop-" + state.shop.id);
+  if (cashier) channel.on("broadcast", { event: "cue" }, soon);
+  for (const table of ["items", "orders", "order_lines", "movements", "settings", "lots", "sales", "sale_lines", "tills", "members", "packs", "pack_receipts", "customers", "locations", "item_places", "transfers", "returns", "deliveries_waiting"])
+    if (!(cashier && READ[table]))
+      channel.on("postgres_changes", { event: "*", schema: "public", table, filter }, () =>
+        table == "members" ? loadPeople().then(emit, () => {}) : soon(),
+      );
   channel.subscribe((status) => {
     if (status == "SUBSCRIBED" && down) refresh().catch(() => {});
     down = status != "SUBSCRIBED";
@@ -272,7 +287,7 @@ const CAP = { orders: 5000, orderLines: 20000, movements: 10000, sales: 5000, sa
 export async function reload() {
   const id = state.shop.id,
     since = new Date(Date.now() - 30 * 864e5).toISOString(),
-    sel = (table) => sb.from(table).select("*", { count: "exact" }).eq("shop_id", id);
+    sel = (table) => shopRows(table, id);
   // The server's clock before reading: later changes are fetched from here
   // (refresh).
   const clock = await rpc("sync_changes", { p_shop: id, p_since: null });
@@ -485,7 +500,7 @@ export async function history(a, b) {
   const id = state.shop.id,
     from = new Date(a).toISOString(),
     to = new Date(b).toISOString(),
-    sel = (table) => sb.from(table).select("*", { count: "exact" }).eq("shop_id", id),
+    sel = (table) => shopRows(table, id),
     span = (table) => sel(table).gte("created_at", from).lt("created_at", to).order("created_at", { ascending: false }).order("id");
   const lists = await Promise.all([
     ...["movements", "sales", "sale_lines", "returns", "transfers"].map((x) => all(() => span(x), HISTORY_CAP)),

@@ -28,6 +28,19 @@ export async function freshDb({ before = null } = {}) {
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth, public to anon, authenticated;
     grant execute on function auth.uid() to anon, authenticated;
+    -- Supabase Realtime's message table and the two functions 044 uses.
+    create schema realtime;
+    create table realtime.messages (id bigserial primary key, topic text not null, extension text not null,
+      event text, payload jsonb, private boolean, inserted_at timestamptz not null default now());
+    alter table realtime.messages enable row level security;
+    create function realtime.send(payload jsonb, event text, topic text, private boolean default true)
+      returns void language sql as
+      $$ insert into realtime.messages (topic, extension, event, payload, private) values (topic, 'broadcast', event, payload, private) $$;
+    create function realtime.topic() returns text language sql stable as
+      $$ select nullif(current_setting('realtime.topic', true), '') $$;
+    grant usage on schema realtime to anon, authenticated;
+    grant select on realtime.messages to authenticated;
+    grant execute on function realtime.topic() to authenticated;
   `);
   for (const f of migrationFiles()) {
     if (before && f >= before) break;

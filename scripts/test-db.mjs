@@ -2633,6 +2633,8 @@ console.log("\nPayments for the owner only (043)");
 await applyMigration(db, "043_owner_payments.sql");
 {
   // Shop K: owner O, manager M, cashier F. B owns another shop; Z is a Rapide admin.
+  // F was removed from shop K earlier (021's checks): back in, as a cashier.
+  await as(F, "select join_shop($1)", [(await one(O, "select create_invite($1, 'cashier') c", [shopK])).c]);
   const pay = await one(O, "select id from request_payment($1, 'plus', 1)", [shopK]);
   const seen = async (user) => (await one(user, "select count(*)::int n from payments where id = $1", [pay.id])).n;
   await ok("the owner sees the shop's payment", async () => eq(await seen(O), 1, "owner"));
@@ -2640,6 +2642,87 @@ await applyMigration(db, "043_owner_payments.sql");
   await ok("a cashier doesn't", async () => eq(await seen(F), 0, "cashier"));
   await ok("another shop's owner doesn't", async () => eq(await seen(B), 0, "other shop"));
   await ok("a Rapide admin still does, to check it", async () => eq(await seen(Z), 1, "admin"));
+}
+
+console.log("\nCosts off cashier phones (044)");
+await applyMigration(db, "044_cashier_no_cost.sql");
+await ok("044 runs twice without an error", () => applyMigration(db, "044_cashier_no_cost.sql"));
+{
+  // Shop K: owner O, manager M, cashier F; B is in another shop. Costs set
+  // straight in the tables (as the database owner), on rows of all four kinds.
+  const READ = ["items", "movements", "order_lines", "deliveries_waiting"];
+  const costs = {
+    items: "cost = 7000, cost_orig = 200, cost_currency = 'THB'",
+    other: "unit_cost = 7000, cost_orig = 200, cost_currency = 'THB', cost_rate = 35",
+  };
+  await as(O, "select create_order($1, gen_random_uuid(), 'in', 'Supplier K', $2::jsonb, null::timestamptz)", [
+    shopK,
+    JSON.stringify([{ item_id: kSoap, qty: 5, unit_cost: 4000 }]),
+  ]);
+  await as(O, "update settings set check_deliveries = true where shop_id = $1", [shopK]);
+  await as(O, "select hold_delivery($1, 3::numeric, null::date, null::text, 4000::numeric, null::text, null::numeric, null::numeric, 'Supplier K', null::uuid, 'k-cost-hold-1', null::timestamptz)", [kSoap]);
+  await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false)"); // no user: the guards let the owner of the database through
+  for (const t of READ) {
+    const n = (await db.query(`update ${t} set ${t == "items" ? costs.items : costs.other} where shop_id = $1`, [shopK])).affectedRows;
+    if (!n) throw new Error(`shop K has no ${t} to test with`);
+  }
+  // A row that still shows a cost.
+  const costly = (t) =>
+    t == "items"
+      ? "cost > 0 or cost_orig is not null or cost_currency <> 'LAK'"
+      : "unit_cost is not null or cost_orig is not null or cost_currency is not null or cost_rate is not null";
+  const count = async (user, sql, params) => (await one(user, sql, params)).n;
+  for (const t of READ) {
+    await ok(`${t}_read: a cashier gets every row, with no cost`, async () => {
+      eq(await count(F, `select count(*)::int n from ${t}_read where shop_id = $1`, [shopK]),
+        await count(O, `select count(*)::int n from ${t} where shop_id = $1`, [shopK]), "rows");
+      eq(await count(F, `select count(*)::int n from ${t}_read where ${costly(t)}`), 0, "rows with a cost");
+    });
+    await ok(`${t}_read: the owner and a manager get the real costs`, async () => {
+      const all = await count(O, `select count(*)::int n from ${t} where shop_id = $1`, [shopK]);
+      eq(await count(O, `select count(*)::int n from ${t}_read where shop_id = $1 and (${costly(t)})`, [shopK]), all, "owner");
+      eq(await count(M, `select count(*)::int n from ${t}_read where shop_id = $1 and (${costly(t)})`, [shopK]), all, "manager");
+    });
+    await ok(`${t}_read: another shop sees none of shop K`, async () =>
+      eq(await count(B, `select count(*)::int n from ${t}_read where shop_id = $1`, [shopK]), 0, "rows"));
+    await rejects(`${t}_read: not for anonymous`, () => as(null, `select count(*) from ${t}_read`));
+    await ok(`${t}_read has the same columns as ${t}`, async () => {
+      const cols = async (name) =>
+        (await db.query("select string_agg(column_name, ',' order by ordinal_position) c from information_schema.columns where table_schema = 'public' and table_name = $1", [name])).rows[0].c;
+      eq(await cols(`${t}_read`), await cols(t), "columns (a new column needs the view made again)");
+    });
+  }
+  await ok("sync_changes: a cashier gets no cost, a manager does", async () => {
+    const since = "2000-01-01";
+    const got = async (user) => (await one(user, "select sync_changes($1, $2::timestamptz) c", [shopK, since])).c;
+    const f = await got(F),
+      m = await got(M);
+    for (const t of READ) {
+      if (!f[t].length) throw new Error(`no ${t} in the answer`);
+      const priced = (rows) => rows.filter((r) => +r.cost > 0 || r.cost_orig != null || r.unit_cost != null || r.cost_rate != null).length;
+      eq(priced(f[t]), 0, `cashier ${t} with a cost`);
+      eq(priced(m[t]), m[t].length, `manager ${t} with a cost`);
+    }
+    eq(f.items[0].cost_currency, "LAK", "cashier's currency");
+  });
+  await ok("a change sends one cue per transaction, on cue:<shop>", async () => {
+    const before = (await db.query("select count(*)::int n from realtime.messages where topic = $1", ["cue:" + shopK])).rows[0].n;
+    await as(O, "update items set price = price + 1 where id in ($1, $2)", [kMilk, kSoap]);
+    const after = (await db.query("select count(*)::int n, bool_and(payload = '{}' and event = 'cue' and private) clean from realtime.messages where topic = $1", ["cue:" + shopK])).rows[0];
+    eq(after.n - before, 1, "messages for a 2-row change");
+    eq(after.clean, true, "empty, private 'cue' messages");
+  });
+  const hears = async (user, topic) => {
+    await db.query("select set_config('realtime.topic', $1, false)", [topic]);
+    return count(user, "select count(*)::int n from realtime.messages");
+  };
+  await ok("the shop's members may hear its cue", async () => {
+    if (!(await hears(F, "cue:" + shopK))) throw new Error("the cashier hears nothing");
+    if (!(await hears(O, "cue:" + shopK))) throw new Error("the owner hears nothing");
+  });
+  await ok("another shop's user may not", async () => eq(await hears(B, "cue:" + shopK), 0, "messages"));
+  await ok("a bad topic is refused, not an error", async () => eq(await hears(F, "cue:not-an-id"), 0, "messages"));
+  await db.query("select set_config('realtime.topic', '', false)");
 }
 
 console.log(failures ? `\n${failures} FAILED` : "\nAll database checks passed");

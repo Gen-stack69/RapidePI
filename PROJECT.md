@@ -187,7 +187,7 @@ src/lib/receipt.js         Receipt HTML and printing
 src/i18n/{en,lo,index}.js  All interface text + the t() lookup
 supabase/migrations/001_schema.sql   Tables, row-level security, stock functions
 supabase/migrations/002_pos.sql      Product kind, expiry lots, sales, receipts, void, write-off
-supabase/migrations/003…043          Later changes, one numbered file each (section 7)
+supabase/migrations/003…044          Later changes, one numbered file each (section 7)
 scripts/test-db.mjs        Database tests (PGlite)
 scripts/test-units.mjs     Front-end unit tests
 scripts/check-i18n.mjs     Translation completeness + hardcoded-text check
@@ -262,7 +262,7 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 
 **Receiving boxes (`010_receive_packs.sql`).** Stock stays counted in single units; a box is always a pack of its product. `packs.size` may be null ("not counted yet"), and the `packs_count_before_price` check means such a pack has no price, so it can't be sold by the box. Staff may now add packs and change unpriced ones; the `packs_price_guard` trigger keeps prices, and any priced pack, the owner's. `packs.size` is no longer writable directly: `set_pack_size(pack, size, fix_boxes)` sets it, moves every waiting box into stock (boxes × size, at its expiry date, note `box counted`), and can correct `fix_boxes` already received at the old count in one movement (`box count fixed`). `receive_pack(pack, boxes, expiry, client_id, at, offline)` receives boxes, queued and resent safely like `adjust_stock`: counted boxes go into stock (note `box`), uncounted ones wait. Each delivery is a row in `pack_receipts` (size null = waiting), which the app reads to show waiting boxes and to suggest how many boxes a count correction covers. `apply.js` mirrors both functions for offline and demo. Covered by 20 database checks and 5 unit checks.
 
-**Later migrations (012–043):**
+**Later migrations (012–044):**
 
 | File | What it does |
 |---|---|
@@ -294,6 +294,7 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 | `041_review_fixes.sql` | `set_stock` closed (the product form lowers stock through `adjust_stock` with a reason), owner cost on approved deliveries, no offline price the product never had (`price_history`) |
 | `042_client_errors.sql` | Errors from shop devices, listed for Rapide admins on the Admin screen |
 | `043_owner_payments.sql` | A shop's payments and transfer screenshots for its owner (and Rapide admins) only |
+| `044_cashier_no_cost.sql` | Cost prices stay off cashier phones: the app reads items, movements, order lines and deliveries through `*_read` views that blank costs for a cashier; `sync_changes` blanks them too; a cost-free Realtime cue (`cue:<shop>`) for cashier phones. 045 will close the tables themselves to cashiers |
 
 **Staff (`005_staff.sql`).** Each cashier has their own login. The owner taps “Add a cashier” in Shop & backup and gets a one-time code (8 characters, 24 hours, at most 10 open per shop). The cashier creates an account and, on the screen that would otherwise create a shop, types the code under “Join a shop”; they join as staff. The owner's Staff card lists everyone with their email and can cancel codes or remove a cashier (whose till is then retired separately). The `invites` table is reachable only through the functions. Covered by 15 database checks.
 
