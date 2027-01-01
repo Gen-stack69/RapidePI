@@ -76,7 +76,7 @@ The app picks its backend automatically in `src/data/store.js`:
 ### Switching to Supabase
 
 1. Create a free project at https://supabase.com (Singapore region is closest to Laos).
-2. Open **SQL Editor** and run every file in `supabase/migrations/` in number order (`001_schema.sql` to `031_movement_party.sql` today). An existing project runs only the files it doesn't have yet; until it does, newer features fail with errors like "column does not exist" or "function does not exist". Never change a file that has already been run: add a new numbered file instead.
+2. Open **SQL Editor** and run every file in `supabase/migrations/` in number order (`001_schema.sql` up to the highest number). An existing project runs only the files it doesn't have yet; until it does, newer features fail with errors like "column does not exist" or "function does not exist". Never change a file that has already been run: add a new numbered file instead.
 3. In **Project Settings → API**, copy the Project URL and the `anon` key.
 4. Copy `.env.example` to `.env` and paste both values in.
 5. Restart `npm run dev`.
@@ -187,7 +187,7 @@ src/lib/receipt.js         Receipt HTML and printing
 src/i18n/{en,lo,index}.js  All interface text + the t() lookup
 supabase/migrations/001_schema.sql   Tables, row-level security, stock functions
 supabase/migrations/002_pos.sql      Product kind, expiry lots, sales, receipts, void, write-off
-supabase/migrations/003…031          Later changes, one numbered file each (section 7)
+supabase/migrations/003…043          Later changes, one numbered file each (section 7)
 scripts/test-db.mjs        Database tests (PGlite)
 scripts/test-units.mjs     Front-end unit tests
 scripts/check-i18n.mjs     Translation completeness + hardcoded-text check
@@ -262,7 +262,7 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 
 **Receiving boxes (`010_receive_packs.sql`).** Stock stays counted in single units; a box is always a pack of its product. `packs.size` may be null ("not counted yet"), and the `packs_count_before_price` check means such a pack has no price, so it can't be sold by the box. Staff may now add packs and change unpriced ones; the `packs_price_guard` trigger keeps prices, and any priced pack, the owner's. `packs.size` is no longer writable directly: `set_pack_size(pack, size, fix_boxes)` sets it, moves every waiting box into stock (boxes × size, at its expiry date, note `box counted`), and can correct `fix_boxes` already received at the old count in one movement (`box count fixed`). `receive_pack(pack, boxes, expiry, client_id, at, offline)` receives boxes, queued and resent safely like `adjust_stock`: counted boxes go into stock (note `box`), uncounted ones wait. Each delivery is a row in `pack_receipts` (size null = waiting), which the app reads to show waiting boxes and to suggest how many boxes a count correction covers. `apply.js` mirrors both functions for offline and demo. Covered by 20 database checks and 5 unit checks.
 
-**Later migrations (012–031):**
+**Later migrations (012–043):**
 
 | File | What it does |
 |---|---|
@@ -286,6 +286,14 @@ update shops set plan = 'paid', plan_until = now() + interval '1 month', max_til
 | `029_order_lines.sql` | Orders with several products (`order_lines`), received in parts, closed early; auto-reorder fills one open auto order. Orders from before became one line each. Two bridge triggers kept an app from before 029 working until 030 |
 | `030_close_old_orders.sql` | The old one-product order way closed: the old `complete_order` and direct insert / delete on orders taken from the app, the bridge triggers dropped |
 | `031_movement_party.sql` | A stock movement keeps who it came from or went to (`party`), typed on the Scan page; new versions of `adjust_stock` and `receive_pack` with `p_party` |
+| `032_locations.sql` | Places that hold stock: sites and bins, `item_places` per product; whatever isn't placed is "Not placed" |
+| `033_places_moves.sql` | Moving stock between places (`move_stock`, kept in `transfers`; totals don't change), orders received or shipped through a place |
+| `038_plus_pro_max.sql` | Plans become Plus / Pro / Max (350,000 / 450,000 / 500,000 ₭ a month; 1 / 4 / 10 devices; 2,000 / 10,000 / 25,000 products) |
+| `039_manager_pin.sql` | Optional manager PIN before writing stock off, taking it out by hand, or approving a short or costly delivery |
+| `040_close_old_versions.sql` | The older versions of `adjust_stock`, `receive_pack` and `receive_order_line` closed to the app (revoke, not drop) |
+| `041_review_fixes.sql` | `set_stock` closed (the product form lowers stock through `adjust_stock` with a reason), owner cost on approved deliveries, no offline price the product never had (`price_history`) |
+| `042_client_errors.sql` | Errors from shop devices, listed for Rapide admins on the Admin screen |
+| `043_owner_payments.sql` | A shop's payments and transfer screenshots for its owner (and Rapide admins) only |
 
 **Staff (`005_staff.sql`).** Each cashier has their own login. The owner taps “Add a cashier” in Shop & backup and gets a one-time code (8 characters, 24 hours, at most 10 open per shop). The cashier creates an account and, on the screen that would otherwise create a shop, types the code under “Join a shop”; they join as staff. The owner's Staff card lists everyone with their email and can cancel codes or remove a cashier (whose till is then retired separately). The `invites` table is reachable only through the functions. Covered by 15 database checks.
 
@@ -354,8 +362,6 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 - **Parked by the inventory-first direction** (only if a paying customer asks): customer credit sales, shifts with a cash count, partial refunds, Bluetooth thermal printing, and the customers screen (QA #9).
 - Applying migrations with the Supabase CLI against a separate staging project, rather than pasting SQL into the dashboard. This has to exist before real shop data is in the database.
 - An **off-machine** copy of the backups. Today they only live on one laptop, so a stolen or dead machine loses them; the folder needs to be inside OneDrive, a USB stick or similar.
-- Error tracking (Sentry), so a bug in a shop reaches us without a phone call.
-- Showing **who** made each stock change: `movements.created_by` is recorded but never displayed.
 - Sample export files from SabaiPOS and 4B, to add their column names to the importer (today they are matched by hand).
 - The app screens show the last 30 days of sales; reports can export older dates (up to a year at a time, internet needed).
 - Daily summary.
@@ -366,7 +372,7 @@ The full written plan is kept outside the repo; this table is the summary. **Whe
 
 ## 10. Next steps
 
-The live database is at **036** (run and checked 7 Dec 2026); the next new migration is **037**.
+The live database is at **043** (run and checked 24 Dec 2026); the next new migration is **044**.
 
 **Build order (inventory first, decided 4 Dec 2026):**
 1. ~~**Show who made each stock change**~~: done 4 Dec (PR #65).
@@ -375,16 +381,14 @@ The live database is at **036** (run and checked 7 Dec 2026); the next new migra
 4. ~~**Barcode and shelf labels**~~: done 5 Dec. Shop & backup → Places and Inventory print stickers (`src/lib/barcode.js` draws EAN-13 / Code 128, `src/lib/labels.js` lays out an A4 sticker sheet of 24 at 70 × 37 mm, 8 big labels of 105 × 74 mm on plain A4 paper to cut out, or one per page on a 50 × 30 / 40 × 30 mm label printer). No database step.
 5. ~~**Block a bad batch**~~ (damaged / recalled / on hold): done 5 Dec (`034`, PR #72).
 6. ~~**Customer returns**~~: done 7 Dec (`035`, PR #73).
-7. **Check deliveries before stock**: built 7 Dec on branch `check-deliveries` (`036`).
+7. ~~**Check deliveries before stock**~~: done (`036`, live).
 8. Later: importing sales from other tills, long-range reports.
 
 **Housekeeping:**
-- **Close 027's old `adjust_stock` (13 arguments) and `receive_pack` (10 arguments)** to the app, once every device shows the Supplier box on the Scan page. Revoke, don't drop: 031 calls them. This becomes `038` or later (places took `032`/`033`, blocked batches `034`, returns `035`, delivery checks `036`, staff names `037`), with 029's 11-argument `receive_order_line`. Ask the owner first, and check the live level read-only.
-- **The "Workers Builds: rapidepi" check fails on every PR** (it passes on `master` after a merge and doesn't affect the live sites). Worth finding out why.
 - **Receipt width:** revisit once the owner has a receipt printer (they first wanted the full 58 / 80 mm).
 
 **Before and alongside the building:**
 1. **Find the first real user**, a warehouse or distributor in Vientiane, and set them up for free in person. What they ask for decides step 3.
 2. **Phone test:** on a cheap Android and an iPhone, scan real products at odd angles, read real expiry labels, count stock, and sell offline on two phones at once. The numbers in section 5 are from a PC.
-3. **Before real business data:** off-machine backups, a staging Supabase project for migrations, and Sentry error tracking.
+3. **Before real business data:** off-machine backups and a staging Supabase project for migrations. (Errors from shop devices already reach us: `042`.)
 4. **Waiting on others:** QA #17 (a VAT question when setting up a shop) waits for the Department of Taxation; confirm the 10% VAT rules before claiming tax compliance. QA #9 (customers) is on hold until the owner says otherwise.
